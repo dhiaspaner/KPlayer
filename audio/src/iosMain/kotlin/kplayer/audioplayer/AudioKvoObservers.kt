@@ -2,7 +2,7 @@ package kplayer.audioplayer
 
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.ExperimentalForeignApi
-import nskeyvalueobserving.NSKeyValueObservingProtocol
+import kplayer.audiokvo.NSKeyValueObservingProtocol
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemStatus
 import platform.Foundation.NSKeyValueChangeNewKey

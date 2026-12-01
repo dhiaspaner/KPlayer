@@ -37,7 +37,7 @@ class FakeMediaEngine : MediaEngine {
     fun emitBuffering(isBuffering: Boolean) = reporter.reportBuffering(isBuffering)
     fun emitReady(durationMs: Long) = reporter.reportReady(durationMs)
     fun emitCompleted() = reporter.reportCompleted()
-    fun emitError(error: PlaybackError) = reporter.reportError(error)
+    fun emitError(error: PlaybackError) = reporter.reportEngineFault(error)
     fun emitCustom(event: PlaybackEvent) = reporter.report(event)
 
     // ── MediaEngine ───────────────────────────────────────────────────────────

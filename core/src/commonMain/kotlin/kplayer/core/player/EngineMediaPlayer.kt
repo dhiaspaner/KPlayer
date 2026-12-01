@@ -106,12 +106,15 @@ open class EngineMediaPlayer<S : PlayerState<S>>(
     private var retryAction: PlaybackAction? = null
     private var retryAttempts = 0
 
+    // Commands (including delayed retries) belong to this player, even if its caller shares a scope.
+    private val playbackScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[kotlinx.coroutines.Job]))
+
     init {
         // UNDISPATCHED: the collect() below must have subscribed by the time this
         // constructor returns. A SharedFlow does not replay, so a subscription
         // merely *scheduled* on the scope would silently drop anything the engine
         // reported first.
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        playbackScope.launch(start = CoroutineStart.UNDISPATCHED) {
 
             engine.events.collect { onEngineEvent(it) }
         }
@@ -185,7 +188,7 @@ open class EngineMediaPlayer<S : PlayerState<S>>(
      * method, not something each branch has to remember.
      */
     final override fun execute(action: PlaybackAction) {
-        scope.launch { runAction(action) }
+        playbackScope.launch { runAction(action) }
     }
 
     private fun applyAction(action: PlaybackAction) {
@@ -267,7 +270,7 @@ open class EngineMediaPlayer<S : PlayerState<S>>(
         val reload = state.value.source?.let(PlaybackAction::Load) ?: return
         val decision = retryDelayFor(reload, error) as? RetryDecision.RetryAfter ?: return
 
-        scope.launch {
+        playbackScope.launch {
             delay(decision.delay)
             runAction(reload)
         }
@@ -315,8 +318,9 @@ open class EngineMediaPlayer<S : PlayerState<S>>(
 
         // Validated before LoadRequested is announced: a source the engine cannot
         // represent would otherwise strand the player in Buffering with nothing
-        // left to complete it. Described here rather than through the errorMapper
-        // because this is not a platform exception — nobody threw.
+        // left to complete it. Described rather than classified because this is not
+        // a platform failure at all — nobody threw and no native code was returned.
+        // The player's counterpart to an engine's reportEngineFault.
         if (!engine.setSource(source)) {
             throw PlaybackFailure(error = PlaybackError.Source("Invalid source: $source"))
         }
@@ -337,6 +341,7 @@ open class EngineMediaPlayer<S : PlayerState<S>>(
         stopPositionSync()
         engine.release()
         onEvent(PlaybackEvent.ReleaseRequested)
+        playbackScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
     }
 
     private fun seekToInternal(positionMs: Long) {
@@ -371,7 +376,7 @@ open class EngineMediaPlayer<S : PlayerState<S>>(
      */
     private fun startPositionSync() {
         if (positionJob?.isActive == true) return
-        positionJob = scope.launch {
+        positionJob = playbackScope.launch {
             while (isActive) {
                 onEvent(PlaybackEvent.PositionSynced(engine.currentPositionMs()))
                 delay(positionSyncIntervalMs.milliseconds)
@@ -382,19 +387,5 @@ open class EngineMediaPlayer<S : PlayerState<S>>(
     private fun stopPositionSync() {
         positionJob?.cancel()
         positionJob = null
-    }
-
-    companion object {
-
-        /**
-         * What common code can honestly say about an arbitrary throwable: nothing.
-         *
-         * Classification needs the platform's own exception types — ExoPlayer's
-         * `PlaybackException.errorCode`, an `NSError` domain — so a backend that has
-         * them passes its own mapper rather than this widening to guess from message
-         * text.
-         */
-        val DefaultErrorMapper: (PlaybackAction, Throwable) -> PlaybackError =
-            { _, throwable -> PlaybackError.Unknown(throwable.message, throwable) }
     }
 }

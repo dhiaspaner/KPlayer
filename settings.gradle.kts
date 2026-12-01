@@ -21,3 +21,5 @@ include(":sample")
 include(":session")
 include(":state-machine")
 include(":ui")
+
+include(":studio")

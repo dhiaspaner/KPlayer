@@ -86,9 +86,23 @@ reporter.reportPlaying(isPlaying)      // PlaybackStarted / PlaybackPaused
 reporter.reportBuffering(isBuffering)  // BufferingStarted / BufferingEnded — repeats are collapsed upstream
 reporter.reportReady(durationMs)       // 0 = unknown, e.g. live
 reporter.reportCompleted()
-reporter.reportError(error)            // a PlaybackError, or a String where that is all the stack gives
 reporter.report(event)                 // anything medium-specific, e.g. SubtitleCueChanged
 ```
+
+Failures have their own three calls, and the same three on every platform — the engine extracts,
+`:core` classifies, and `PlaybackRetryPolicy` decides:
+
+```kotlin
+reporter.reportError(NativeError.media3(...))   // the platform described it, in its own vocabulary
+reporter.reportError(throwable)                 // something threw on a thread this engine owns
+reporter.reportEngineFault(PlaybackError.Source("…"))  // nothing native to classify at all
+```
+
+An engine never builds a `PlaybackError` from a native code: the tables live beside each
+`NativeError` actual in `:core`, so one correction fixes every backend and the same native failure
+earns the same retry verdict everywhere. `reportEngineFault` is the named exception for a factory
+that returned null or a URL that would not parse — reaching for it while holding a native code means
+`reportError` is the call you actually want.
 
 `report…` never suspends and is safe from any thread — which is what lets the desktop engines report
 from a poll thread — and `EngineMediaPlayer` is the flow's only subscriber, collecting on its own

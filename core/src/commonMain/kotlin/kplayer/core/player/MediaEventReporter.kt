@@ -4,7 +4,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kplayer.core.event.PlaybackEvent
+import kplayer.core.state.NativeError
 import kplayer.core.state.PlaybackError
+import kplayer.core.state.toPlaybackError
 
 /**
  * The event half of a [MediaEngine], so no engine has to build it again.
@@ -18,6 +20,21 @@ import kplayer.core.state.PlaybackError
  *
  * The `report…` calls are safe from any thread — that is the point of the flow —
  * and never suspend, so an engine can call them straight from a native callback.
+ *
+ * ### Failures are classified here, not by the engine
+ *
+ * [reportError] takes the platform's own account of a failure — a [NativeError] — and
+ * runs [toPlaybackError] on it before anything downstream sees it. That is what keeps
+ * classification in one place for asynchronous faults, exactly as
+ * [EngineMediaPlayer]'s action boundary keeps it in one place for synchronous throws.
+ * Both routes end in the same tables, so the same native failure produces the same
+ * [PlaybackError] — and therefore the same retry verdict — whichever direction it
+ * arrived from.
+ *
+ * An engine that builds a [PlaybackError] itself has silently taken over that job,
+ * which is how the Windows and macOS desktop engines had already drifted apart on the
+ * identical failure. [reportEngineFault] is the one deliberate exception, named so it
+ * stands out: it is for a failure with no native vocabulary to classify at all.
  *
  * ### Nothing an engine reports is dropped
  *
@@ -85,14 +102,54 @@ class MediaEventReporter {
     /** Played through to the end. */
     fun reportCompleted() = report(PlaybackEvent.PlaybackCompleted)
 
-    /**
-     * The owning engine faulted. Classify where the platform's own error type is
-     * still in reach — `PlaybackException.errorCode`, an `NSError` domain — because
-     * upstream nothing can: [PlaybackRetryPolicy] decides what to retry from this
-     * alone.
-     */
-    fun reportError(error: PlaybackError) = report(PlaybackEvent.Failure(error))
+    // ── Failures ──────────────────────────────────────────────────────────────
+    //
+    // Three calls, and every engine on every platform uses exactly these. See
+    // MediaEngine's class doc for the steps.
 
-    /** For an engine whose native stack offers nothing better than a string. */
-    fun reportError(message: String) = report(PlaybackEvent.Failure(message))
+    /**
+     * The platform faulted and said so in its own vocabulary.
+     *
+     * **The call every native failure path uses.** Extract whatever the platform
+     * handed you — a media3 `errorCode`, an `NSError`'s domain and code, a GStreamer
+     * bus code, a `MediaError` code, an `IMFMediaEngine` error code — into a
+     * [NativeError] with your target's factory and pass it here. Classification then
+     * happens once, in the table that lives beside that factory in `:core`, so an
+     * upgrade to it fixes every backend at the same time and a retry policy sees the
+     * same verdict for the same failure on every platform.
+     */
+    fun reportError(native: NativeError) = report(PlaybackEvent.Failure(native.toPlaybackError()))
+
+    /**
+     * Something threw on a thread this engine owns — a poll tick, a native callback
+     * wrapped in `runCatching`, a JNA call into a library that is not there.
+     *
+     * The same classification an action's throw gets at [EngineMediaPlayer]'s
+     * boundary, reached from a thread that boundary cannot see. An exception left to
+     * escape a scheduled tick silently cancels every later tick, so a poll loop that
+     * does not funnel through here stops updating with nothing logged.
+     */
+    fun reportError(cause: Throwable) = reportError(NativeError(cause))
+
+    /**
+     * A failure the *engine itself* found, with no native error to classify.
+     *
+     * A factory returned null, a URL would not parse, a source string was blank:
+     * nothing threw and the platform never described anything, so there is nothing for
+     * [toPlaybackError] to work with and the engine is the only one who knows what
+     * went wrong. Deliberately not called `reportError`, so the handful of places that
+     * bypass classification stay greppable and stay small.
+     *
+     * If you are reaching for this holding a native error code or object,
+     * [reportError] is the call you want — building a [PlaybackError] from a native
+     * code here puts a copy of `:core`'s table inside a backend, which is how two
+     * engines end up disagreeing about the same failure.
+     */
+    fun reportEngineFault(error: PlaybackError) = report(PlaybackEvent.Failure(error))
+
+    /**
+     * Shorthand for an engine whose native stack offers nothing better than a string
+     * — the [PlaybackError.Unknown] spelling of [reportEngineFault].
+     */
+    fun reportEngineFault(message: String) = reportEngineFault(PlaybackError.Unknown(message))
 }

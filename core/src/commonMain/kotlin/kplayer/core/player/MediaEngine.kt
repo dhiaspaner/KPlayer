@@ -34,6 +34,31 @@ import kplayer.core.state.MediaSource
  * Calls arrive on whatever thread [EngineMediaPlayer]'s action scope dispatches on,
  * which is the main thread by default — both mobile engines require that. Events
  * may be reported from any thread; the flow below is the hand-off.
+ *
+ * ### Reporting a failure: the same three steps on every platform
+ *
+ * An engine **extracts**, `:core` **classifies**, and [PlaybackRetryPolicy] **decides**.
+ * Every failure path in every backend is one of exactly three calls, and which one to
+ * use is decided by what the platform gave you, not by what the failure feels like:
+ *
+ * 1. **The platform described it.** Pull its own words out of whatever it handed you
+ *    and wrap them with your target's factory —
+ *    [kplayer.core.state.NativeError.media3], `.avError`, `.gstreamer`,
+ *    `.mediaElement`, `.rejected`, `.mediaFoundation` — then
+ *    `reporter.reportError(native)`. This is the path a real failure almost always
+ *    takes.
+ * 2. **Something threw on a thread you own** — a poll tick, a callback you wrapped in
+ *    `runCatching`: `reporter.reportError(throwable)`. Never let it escape instead;
+ *    an exception out of a scheduled tick cancels every later tick silently.
+ * 3. **Nothing native to classify** — a factory returned null, a URL would not parse:
+ *    `reporter.reportEngineFault(PlaybackError.Source("…"))`. Reaching for this while
+ *    holding a native code or error object means step 1 is the call you actually want.
+ *
+ * Never build a [kplayer.core.state.PlaybackError] from a native code inside a
+ * backend. The tables live in `:core` — beside each `NativeError` actual — so that one
+ * correction fixes every engine at once, and so the same native failure yields the
+ * same verdict, and therefore the same retry behaviour, on every platform. An engine
+ * that classifies for itself is a second copy of that table that nothing keeps honest.
  */
 interface MediaEngine {
 

@@ -44,6 +44,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":studio"))
             implementation(project(":core"))
             implementation(project(":video"))
             implementation(project(":session"))

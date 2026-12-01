@@ -9,7 +9,6 @@ import kplayer.core.player.MediaEventReporter
 import kplayer.core.state.MediaSource
 import kplayer.core.state.NativeError
 import kplayer.core.state.PlaybackError
-import kplayer.core.state.toPlaybackError
 import kplayer.videoplayer.frame.FrameBuffer
 import kplayer.videoplayer.frame.FrameOutputFailures
 import kplayer.videoplayer.frame.FramePump
@@ -176,12 +175,16 @@ internal class AvFoundationVideoEngine : MediaEngine, VideoFrameSource, PixelSou
         ObjC.autoreleasing {
             val newItem = ObjC.send(ObjC.cls("AVPlayerItem"), "playerItemWithURL:", source)
             if (newItem == null) {
-                reporter.reportError(PlaybackError.Source("AVFoundation could not open the source"))
+                // A nil factory return, not a failure AVFoundation described: there
+                // is no NSError to read, so there is nothing to classify.
+                reporter.reportEngineFault(
+                    PlaybackError.Source("AVFoundation could not open the source")
+                )
                 return@autoreleasing
             }
             val newPlayer = ObjC.send(ObjC.cls("AVPlayer"), "playerWithPlayerItem:", newItem)
             if (newPlayer == null) {
-                reporter.reportError(PlaybackError.Unknown("AVFoundation could not create a player"))
+                reporter.reportEngineFault("AVFoundation could not create a player")
                 return@autoreleasing
             }
             // Both factories return autoreleased objects and the pool drains on the
@@ -259,7 +262,7 @@ internal class AvFoundationVideoEngine : MediaEngine, VideoFrameSource, PixelSou
 
             if (output == null) {
                 failures.report("AVFoundation could not create a video output")
-                reporter.reportError(PlaybackError.Unknown("AVFoundation could not create a video output"))
+                reporter.reportEngineFault("AVFoundation could not create a video output")
                 return@autoreleasing
             }
 
@@ -355,10 +358,12 @@ internal class AvFoundationVideoEngine : MediaEngine, VideoFrameSource, PixelSou
      * simply stop updating with nothing logged.
      */
     private fun poll() {
-        runCatching { synchronized(nativeLock) { pollOnce() } }.onFailure {
+        runCatching {
+            synchronized(nativeLock) { pollOnce() }
+        }.onFailure {
             // A throw from a poll tick is a JVM exception like any other, so it
             // goes through the same classifier the action boundary uses.
-            reporter.reportError(it.toPlaybackError())
+            reporter.reportError(it)
         }
     }
 
@@ -369,8 +374,13 @@ internal class AvFoundationVideoEngine : MediaEngine, VideoFrameSource, PixelSou
         when (ObjC.sendLong(currentItem, "status")) {
             STATUS_FAILED -> {
                 stopPolling()
-                reporter.reportBuffering(false)
-                reporter.reportError(itemError(currentItem))
+                reporter.reportBuffering(isBuffering = false)
+                // An item may fail without an NSError to say why. iOS reports that
+                // through the same null-tolerant path and gets Unknown; matching it
+                // here keeps one native condition to one verdict on both routes.
+                itemError(currentItem)
+                    ?.let(reporter::reportError)
+                    ?: reporter.reportEngineFault("AVFoundation failed the item with no error provided")
                 return
             }
 
@@ -439,21 +449,21 @@ internal class AvFoundationVideoEngine : MediaEngine, VideoFrameSource, PixelSou
     }
 
     /**
-     * The failed item's `NSError`, classified.
+     * The failed item's `NSError`, extracted — or `null` when the item failed
+     * without providing one, which AVFoundation does allow.
      *
      * Reads `domain`, `code` and `localizedDescription` off the error by
      * `objc_msgSend` and hands them to `:core` as a [NativeError] — the same seam,
      * and behind it the same table, that iOS reaches through Kotlin/Native interop.
      * Two entirely different routes to AVFoundation, one classification.
      */
-    private fun itemError(currentItem: Pointer): PlaybackError = ObjC.autoreleasing {
-        val error = ObjC.send(currentItem, "error")
-            ?: return@autoreleasing PlaybackError.Source("AVFoundation failed to load the source")
+    private fun itemError(currentItem: Pointer): NativeError? = ObjC.autoreleasing {
+        val error = ObjC.send(currentItem, "error") ?: return@autoreleasing null
         NativeError.avError(
             domain = ObjC.javaString(ObjC.send(error, "domain")),
             code = ObjC.sendLong(error, "code"),
             description = ObjC.javaString(ObjC.send(error, "localizedDescription")),
-        ).toPlaybackError()
+        )
     }
 
     // ── The frame pump ────────────────────────────────────────────────────────

@@ -45,6 +45,9 @@ class PlaybackStateMachine<S : PlayerState<S>>(
     private val _state = MutableStateFlow(initialState)
     val state: StateFlow<S> = _state.asStateFlow()
 
+    // A mid-stream stall can end without another native Ready or Playing notification.
+    // A new load, by contrast, must still wait for its own readiness notification.
+    private var statusBeforeStall: PlaybackStatus? = null
     private val machine: Graph = buildGraph()
 
     init {
@@ -61,6 +64,17 @@ class PlaybackStateMachine<S : PlayerState<S>>(
      */
     fun onEvent(event: PlaybackEvent): Unit = machine.withTransitionLock {
         when (event) {
+            PlaybackEvent.BufferingEnded -> statusBeforeStall?.let { machine.transitionTo(it, event) }
+
+            PlaybackEvent.PlaybackPaused, PlaybackEvent.PlaybackStarted, PlaybackEvent.PlaybackCompleted -> {
+                if (statusBeforeStall == null) machine.consume(event)
+                else machine.transitionTo(when (event) {
+                    PlaybackEvent.PlaybackStarted -> PlaybackStatus.Playing
+                    PlaybackEvent.PlaybackPaused -> PlaybackStatus.Paused
+                    else -> PlaybackStatus.Completed
+                }, event)
+            }
+
             // High-frequency positional update: no status change, skip the graph.
             //
             // Only where a position means something. Idle, Stopped, Error and
@@ -135,7 +149,10 @@ class PlaybackStateMachine<S : PlayerState<S>>(
 
         // ── Buffering ─────────────────────────────────────────────────────────
         state(id = PlaybackStatus.Buffering) {
+            onExit { _, _ -> statusBeforeStall = null }
+            on<PlaybackEvent.LoadRequested> { transitionTo(PlaybackStatus.Buffering) }
             onEnter { _, trigger ->
+                statusBeforeStall = _state.value.status.takeIf { trigger == PlaybackEvent.BufferingStarted }
                 _state.update { prev ->
                     when (trigger) {
                         is PlaybackEvent.LoadRequested -> onLoad(

@@ -9,7 +9,6 @@ import kplayer.core.player.MediaEventReporter
 import kplayer.core.player.toIosUrl
 import kplayer.core.state.MediaSource
 import kplayer.core.state.NativeError
-import kplayer.core.state.toPlaybackError
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
@@ -83,9 +82,11 @@ internal class AvAudioEngine : MediaEngine {
 
             AVPlayerItemStatusFailed -> {
                 val item = observedItem ?: avPlayer.currentItem
-                val error = NativeError.avError(item?.error).toPlaybackError()
-                NSLog("AvAudioEngine: AVPlayerItem failed: ${error.message}")
-                reporter.reportError(error)
+                // avError tolerates a null NSError: an item can reach `failed` with
+                // `error` still unset, and :core turns that into Unknown rather than
+                // this engine having to decide what a silent failure means.
+                NSLog("AvAudioEngine: AVPlayerItem failed: ${item?.error?.localizedDescription}")
+                reporter.reportError(NativeError.avError(item?.error))
             }
 
             else -> Unit

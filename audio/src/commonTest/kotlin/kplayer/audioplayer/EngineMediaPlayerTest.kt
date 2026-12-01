@@ -428,6 +428,18 @@ class EngineMediaPlayerTest {
     }
 
     @Test
+    fun `release cancels an earlier commands pending native retry`() = withPlayer(
+        retryPolicy = PlaybackRetryPolicy.transient(maxAttempts = 3, initialDelay = 500.milliseconds),
+    ) { f ->
+        f.engine.throwingCalls += "seekTo"
+        f.player.seekTo(42000L)
+        f.player.release()
+        advanceTimeBy(2000)
+        assertEquals(listOf(42000L), f.engine.calls.seeks())
+        assertEquals(PlaybackStatus.Released, f.state.status)
+    }
+
+    @Test
     fun `a retry re-executes the very action that failed`() = withPlayer(
         retryPolicy = PlaybackRetryPolicy.transient(maxAttempts = 3, initialDelay = 500.milliseconds),
     ) { f ->

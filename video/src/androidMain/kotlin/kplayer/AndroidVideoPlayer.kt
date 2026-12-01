@@ -38,8 +38,8 @@ class AndroidVideoPlayer private constructor(
      */
     constructor(
         context: Context,
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-    ) : this(ExoVideoEngine(context), scope)
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    ) : this(exoEngine = ExoVideoEngine(context), scope)
 
     /**
      * The engine instance, exposed **only** so a Compose `PlayerView` can attach to

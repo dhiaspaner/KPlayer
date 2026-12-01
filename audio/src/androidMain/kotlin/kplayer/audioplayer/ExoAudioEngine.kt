@@ -17,8 +17,6 @@ import kplayer.core.player.MediaEventReporter
 import kplayer.core.player.toAndroidUri
 import kplayer.core.state.MediaSource
 import kplayer.core.state.NativeError
-import kplayer.core.state.PlaybackError
-import kplayer.core.state.toPlaybackError
 
 /**
  * [MediaEngine] backed by ExoPlayer.
@@ -81,7 +79,7 @@ internal class ExoAudioEngine(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            reporter.reportError(error.toPlaybackError())
+            reporter.reportError(error.toNativeError())
         }
     }
 
@@ -122,7 +120,8 @@ internal class ExoAudioEngine(
 }
 
 /**
- * media3's failure vocabulary in [PlaybackError]'s terms.
+ * media3's failure vocabulary, extracted — step 1 of the three in [MediaEngine]'s
+ * class doc.
  *
  * Only the *extraction* is here; the classification is `:core`'s, behind the one
  * [NativeError] seam every backend goes through. Digging the HTTP status and the
@@ -130,13 +129,13 @@ internal class ExoAudioEngine(
  * into `:core` (ADR 0001), so this small helper is the one part that stays here —
  * and it is the part with no decisions in it.
  */
-private fun PlaybackException.toPlaybackError(): PlaybackError = NativeError.media3(
+private fun PlaybackException.toNativeError(): NativeError = NativeError.media3(
     errorCode = errorCode,
     message = message,
     cause = cause,
     httpStatusCode = httpStatusCode(),
     mimeType = (this as? ExoPlaybackException)?.rendererFormat?.sampleMimeType,
-).toPlaybackError()
+)
 
 /**
  * The response code behind a failed HTTP read, when there was one.

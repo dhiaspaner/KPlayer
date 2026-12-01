@@ -7,6 +7,7 @@ import kplayer.core.event.PlaybackEvent
 import kplayer.core.player.MediaEngine
 import kplayer.core.player.MediaEventReporter
 import kplayer.core.state.MediaSource
+import kplayer.core.state.NativeError
 import kplayer.core.state.PlaybackError
 import kplayer.videoplayer.frame.FrameBuffer
 import kplayer.videoplayer.frame.FrameOutputFailures
@@ -122,7 +123,9 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
         val sink = MediaEngineNotify()
         val created = MediaFoundation.createMediaEngine(sink)
         if (created == null) {
-            reporter.reportError(PlaybackError.Unknown("Media Foundation could not create a media engine"))
+            // A failed COM creation, not a described playback failure: there is no
+            // IMFMediaError to read off an engine that does not exist.
+            reporter.reportEngineFault("Media Foundation could not create a media engine")
             return
         }
         notify = sink
@@ -132,7 +135,10 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
 
         if (!MediaFoundation.setSource(created, url) || !MediaFoundation.load(created)) {
             reporter.reportBuffering(false)
-            reporter.reportError(PlaybackError.Source("Media Foundation could not open $url"))
+            // A failed HRESULT on the way in, before the engine has an error code of
+            // its own to report. The poll loop below is what reports the described
+            // failures, once there is an IMFMediaError to read.
+            reporter.reportEngineFault(PlaybackError.Source("Media Foundation could not open $url"))
             teardownEngine()
             return
         }
@@ -209,7 +215,10 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
 
     /** As on macOS: an escaping exception would silently cancel every later tick. */
     private fun poll() {
-        runCatching { pollOnce() }.onFailure { reporter.reportError(PlaybackError.Unknown(it.message ?: it.toString())) }
+        // Classified exactly as AvFoundationVideoEngine classifies its own poll tick,
+        // and as the action boundary classifies a throw: same table, same verdict,
+        // and the throwable itself is kept rather than flattened into a string.
+        runCatching { pollOnce() }.onFailure { reporter.reportError(it) }
     }
 
     private fun pollOnce() {
@@ -219,7 +228,11 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
         if (errorCode != MF_MEDIA_ENGINE_ERR_NOERROR) {
             stopPolling()
             reporter.reportBuffering(false)
-            reporter.reportError(PlaybackError.Source("Media Foundation reported error code $errorCode"))
+            // The code is Media Foundation's own account of the failure, so it goes
+            // to :core to classify rather than being called Source on the way past.
+            // MF_MEDIA_ENGINE_ERR is the HTML5 MediaError model, so this ends up
+            // with the same verdict the browser engines get for the same condition.
+            reporter.reportError(NativeError.mediaFoundation(errorCode))
             return
         }
 

@@ -118,16 +118,41 @@ engine holding one the `report…` calls that fill it, none of which suspend or 
 are on. An engine exposes `events` by delegating to its reporter's. `EngineMediaPlayer` is its only
 subscriber and subscribes in its constructor, because the flow does not replay.
 
+### The error path
+
+One shape, on every platform: **the engine extracts, `:core` classifies, the policy decides.**
+
+```
+native failure  →  NativeError.<platform factory>   (engine: extract, never classify)
+                →  MediaEventReporter.reportError   (:core: toPlaybackError, one place)
+                →  PlaybackEvent.Failure            (the only way a failure enters the machine)
+                →  EngineMediaPlayer.reportFailure  (status + stop the position loop)
+                →  PlaybackRetryPolicy.decide       (retry this action, or surface it)
+```
+
+A synchronous throw out of an action takes the same route from `EngineMediaPlayer.runAction`, through
+the same `toPlaybackError()`, so the two directions cannot disagree. Engines have exactly three
+failure calls — `reportError(NativeError)`, `reportError(Throwable)`, and `reportEngineFault` for a
+failure with no native vocabulary at all — and never construct a `PlaybackError` from a native code
+themselves.
+
+`NativeError` is an `expect class` whose fields each `actual` declares, so `commonMain` names no
+backend; the tables sit beside those actuals (`androidMain` media3, `jvmMain` GStreamer + Media
+Foundation, `wasmJsMain` the browser, `jvmSharedMain` the JDK, `appleSharedMain` the `NSError` table
+both Apple engines share). Each is a pure function over primitives, which is why they are tested
+without a device: `Media3ErrorMappingTest`, `DesktopErrorMappingTest`, `AppleErrorCodesTest`.
+
 ### Failure has one route out
 
 `EngineMediaPlayer.execute()` is the only error-handling boundary. The dispatch `when` says what each
 action does and nothing about what happens when it throws, because `runAction` wraps the whole thing,
-describes anything thrown through the `errorMapper` and reports it. A `PlaybackEvent.Failure` the
-engine puts on its own flow lands in the same `reportFailure`, so a fault reported half a minute later
-is handled exactly like one thrown on the spot — and `PlaybackEvent.Failure` reaches the state machine
-from one place instead of eight. The difference between the two is only what a retry re-runs: the
-action itself for a synchronous throw, a reload for an engine that faulted, since a faulted engine has
-thrown its prepared item away.
+classifies anything thrown through `Throwable.toPlaybackError()` and reports it. A
+`PlaybackEvent.Failure` the engine puts on its own flow — already classified by `MediaEventReporter`
+through the same tables — lands in the same `reportFailure`, so a fault reported half a minute later is
+handled exactly like one thrown on the spot, and `PlaybackEvent.Failure` reaches the state machine from
+one place instead of eight. The difference between the two is only what a retry re-runs: the action
+itself for a synchronous throw, a reload for an engine that faulted, since a faulted engine has thrown
+its prepared item away.
 
 The two halves stay apart on purpose:
 
@@ -137,8 +162,16 @@ The two halves stay apart on purpose:
   the failure alone.
 - **`PlaybackRetryPolicy` decides what happens next.** It is handed the original `PlaybackAction`,
   so retrying is re-executing it; there is no second switch over action kinds to keep in sync. The
-  default is `PlaybackRetryPolicy.None` — a silent reload is visible to the user, so it is opted
-  into, with `PlaybackRetryPolicy.transient()` or your own.
+  default is `ActionAwareRetryPolicy`, whose rules depend on both dimensions — `Release` / `Stop` /
+  `Pause` / `SetVolume` / `SetPlaybackSpeed` are never retried whatever failed, a `SeekTo` only for a
+  flaky range request, and a `Load` / `Play` per error kind. `PlaybackRetryPolicy.None` and
+  `.transient()` are there for a caller that wants no retries or a simpler rule.
+
+  Both shipped policies read the same signal the same way: a **missing HTTP status** means "nothing
+  came back" for `Network` (a timeout — retried) and "this was never an HTTP request" for `Source` (a
+  malformed container, a missing file, an unusable licence — retried only on an explicit 5xx). Nearly
+  every `Source` the platform tables produce has no status at all, so the two cases have to differ or
+  every permanent content failure is retried on every platform.
 
 Extraction is the engine's job, since only it can read `PlaybackException.errorCode` or an `NSError`
 domain; classification is `:core`'s. The seam between them is one `expect` function:
@@ -150,21 +183,28 @@ expect fun NativeError.toPlaybackError(): PlaybackError
 
 An engine builds a `NativeError` in whatever terms its platform failed — `NativeError.media3(…)`,
 `NativeError.avError(item.error)`, `NativeError.gstreamer(code, message)`,
-`NativeError.mediaElement(code)`, `NativeError.rejected(text)`, or plain `NativeError(throwable)` —
-and maps it with the same call everywhere. `commonMain` therefore names no backend: each `actual`
-declares only the fields its own platform can fill in, and the classification table sits beside it
-(`androidMain` for media3, `wasmJsMain` for the browser, `jvmMain` for GStreamer, `jvmSharedMain` for
-the JDK exceptions Android and desktop share, and `appleSharedMain` — visible only to `iosMain` and
+`NativeError.mediaElement(code)`, `NativeError.rejected(text)`, `NativeError.mediaFoundation(code)`,
+or plain `NativeError(throwable)` — and hands it to `MediaEventReporter`, which runs the same call
+everywhere. `commonMain` therefore names no backend: each `actual` declares only the fields its own
+platform can fill in, and the classification table sits beside it (`androidMain` for media3,
+`wasmJsMain` for the browser, `jvmMain` for GStreamer and Media Foundation, `jvmSharedMain` for the
+JDK exceptions Android and desktop share, and `appleSharedMain` — visible only to `iosMain` and
 `jvmMain` — for the one `NSError` table both Apple engines classify through). Adding a backend to one
 platform changes nothing shared.
+
+Two of those tables agree by construction rather than by coincidence: `IMFMediaEngine` implements the
+HTML5 media element, so `MF_MEDIA_ENGINE_ERR` *is* `MediaError` for codes 1–4, and the Windows and
+browser engines reach the same verdict for the same condition.
 
 Because every table is keyed on primitives rather than on a native exception type, all of them are
 testable on a host with no device and no media: `Media3ErrorMappingTest` in `androidHostTest`,
 `DesktopErrorMappingTest` in `jvmTest`, and `AppleErrorCodesTest` in `iosTest`, which pins the Apple
-literals against the real `platform.*` constants.
+literals against the real `platform.*` constants. `ActionAwareRetryPolicyTest` in `commonTest` covers
+the far end — what the shipped policy does with each of those verdicts.
 
-An engine with nothing better to say calls the `onError(message: String)` shorthand and gets
-`PlaybackError.Unknown`.
+An engine with no native error to classify at all — a factory that returned null, a URL that would
+not parse — calls `reportEngineFault` instead, which is deliberately not spelled `reportError` so the
+few places that bypass classification stay easy to find.
 
 
 ## Tests

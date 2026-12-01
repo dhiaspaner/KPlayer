@@ -1,4 +1,4 @@
-package = nskeyvalueobserving
+package = kplayer.audiokvo
 language = Objective-C
 ---
 #import <Foundation/Foundation.h>

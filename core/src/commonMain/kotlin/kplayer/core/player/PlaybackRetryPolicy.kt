@@ -33,8 +33,15 @@ fun interface PlaybackRetryPolicy {
         private fun PlaybackError.isTransient(): Boolean = when (this) {
             // 4xx (bad URL, auth) will not fix itself; timeouts and 5xx might.
             is PlaybackError.Network -> httpStatusCode == null || httpStatusCode >= 500
+
+            // The content, not the connection: missing, malformed, unsupported or
+            // unlicensed. Only an explicit 5xx says the server is at fault instead —
+            // the same rule ActionAwareRetryPolicy applies, so the two policies never
+            // disagree about the same failure.
+            is PlaybackError.Source -> httpStatusCode != null && httpStatusCode >= 500
+
             is PlaybackError.Unknown -> true
-            is PlaybackError.Decoder, is PlaybackError.Source -> false
+            is PlaybackError.Decoder -> false
             PlaybackError.AudioSessionDenied -> true
 
             // Neither is a fault. A blocked playback needs a gesture, not another

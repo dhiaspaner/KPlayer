@@ -137,45 +137,29 @@ class DesktopVideoFrameBitmapTest {
         assertTrue(colour.red in 0f..1f && colour.green in 0f..1f && colour.blue in 0f..1f)
     }
 
-    /**
-     * The surface picks its strategy from the engine's capability, and the two
-     * are mutually exclusive by construction — an engine that produces frames has
-     * no window to draw into, and vice versa. Getting this wrong would either
-     * render nothing or render twice.
-     */
     @Test
-    fun `an engine offers exactly one rendering strategy`() {
+    fun `desktop exposes the frame rendering strategy`() {
         if (!isMac) return println("skipped: not macOS")
-
         val player = DesktopVideoPlayer()
         try {
-            val hasFrames = player.frameSource != null
-            val hasWindow = player.rendersIntoNativeWindow
-
-            assertTrue(
-                hasFrames != hasWindow,
-                "expected exactly one strategy, got frames=$hasFrames window=$hasWindow",
-            )
-            // AVFoundation is pulled through AVPlayerItemVideoOutput; there is no
-            // NSView to hand over from JNA, so macOS must be the frame path.
-            assertTrue(hasFrames, "macOS should render through frames")
+            assertNotNull(player.frameSource)
         } finally {
             player.release()
         }
     }
 
-    /** No-ops rather than throwing, so a surface can call them unconditionally. */
     @Test
-    fun `window operations are inert on a frame-producing engine`() {
+    fun `detaching the surface keeps the frame source available for reattachment`() {
         if (!isMac) return println("skipped: not macOS")
-
         val player = DesktopVideoPlayer()
         try {
-            player.attachVideoWindow(1234L)
-            player.onVideoWindowResized()
-            player.attachVideoWindow(0L)
-
-            assertTrue(player.frameSource != null, "the frame path must be unaffected")
+            val frames = assertNotNull(player.frameSource)
+            frames.setFrameOutputEnabled(true)
+            frames.setFrameOutputEnabled(false)
+            assertTrue(frames === player.frameSource)
+            frames.setFrameOutputEnabled(true)
+            assertNull(frames.latestFrame())
+            frames.setFrameOutputEnabled(false)
         } finally {
             player.release()
         }

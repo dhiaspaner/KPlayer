@@ -3,9 +3,13 @@ import SwiftUI
 import SampleApp
 
 struct ComposeView: UIViewControllerRepresentable {
+    func makeCoordinator() -> StudioHost { StudioHost() }
+
     func makeUIViewController(context: Self.Context) -> UIViewController {
-        MainViewControllerKt.MainViewController()
+        context.coordinator.controller()
     }
+
+    static func dismantleUIViewController(_ controller: UIViewController, coordinator: StudioHost) { coordinator.close() }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Self.Context) {}
 }
@@ -13,6 +17,7 @@ struct ComposeView: UIViewControllerRepresentable {
 struct ContentView: View {
     var body: some View {
         ComposeView()
-            .ignoresSafeArea()
+            .background(Color.black.ignoresSafeArea())
+            .preferredColorScheme(.dark)
     }
 }
