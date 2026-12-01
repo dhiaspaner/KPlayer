@@ -15,12 +15,19 @@ import kotlin.time.Duration.Companion.minutes
  *   outcome, and retrying [PlaybackAction.Release] would fight teardown.
  *
  * - [PlaybackAction.Load] / [PlaybackAction.Play]: retried per error kind —
- *     - [PlaybackError.Network] / [PlaybackError.Source]: retried only when the
- *       failure looks server-side (5xx or no status at all, e.g. a timeout).
- *       A 4xx means the URL or auth is wrong and won't fix itself. Note that
- *       "no status" is a heuristic: it also covers DNS failures, TLS errors,
- *       and cancellations, which aren't actually transient — we accept that
- *       imprecision in favor of not giving up on a plain timeout.
+ *     - [PlaybackError.Network]: retried when the failure looks server-side —
+ *       a 5xx, or no status at all. "No status" is a heuristic: it also covers
+ *       DNS failures and TLS errors, which aren't actually transient — we accept
+ *       that imprecision in favor of not giving up on a plain timeout.
+ *     - [PlaybackError.Source]: retried **only** on an explicit 5xx. The absent
+ *       status that means "probably a timeout" for a transport failure means
+ *       nothing of the sort here: a source failure is the *content* — missing,
+ *       malformed, unsupported, unlicensed — and almost none of those are HTTP
+ *       transactions at all, so `null` is the norm rather than a signal. The
+ *       platform tables say so in as many words ("no amount of waiting fixes
+ *       any of these"; "an unusable licence is unusable the next time too"),
+ *       and retrying anyway just delays a permanent failure by the whole
+ *       backoff budget.
  *     - [PlaybackError.AudioSessionDenied]: retried on a fixed, shorter cadence —
  *       focus is usually released quickly, so exponential backoff would make
  *       playback resume later than necessary.
@@ -91,18 +98,24 @@ class ActionAwareRetryPolicy(
     }
 
     /**
-     * Shared server-side-retry heuristic for [PlaybackError.Network] and
-     * [PlaybackError.Source]. Returns `null` for any other error kind so
-     * callers can fall through to action-specific handling.
+     * The server-side-retry decision for the two error kinds that can have an HTTP
+     * status behind them. Returns `null` for any other kind so callers fall through
+     * to action-specific handling.
+     *
+     * The two differ in what a *missing* status means, which is the whole point of
+     * keeping them separate: for a transport failure it means "no response arrived",
+     * which is what a timeout looks like; for a source failure it usually means the
+     * failure was never an HTTP transaction — a malformed container, a codec the
+     * device lacks, a file that is not there — and none of those heal by waiting.
      */
     private fun PlaybackError.asServerSideRetry(attempt: Int): RetryDecision? = when (this) {
-        is PlaybackError.Network -> retryIfServerSide(httpStatusCode, attempt)
-        is PlaybackError.Source -> retryIfServerSide(httpStatusCode, attempt)
+        is PlaybackError.Network -> retryIf(httpStatusCode == null || httpStatusCode >= 500, attempt)
+        is PlaybackError.Source -> retryIf(httpStatusCode != null && httpStatusCode >= 500, attempt)
         else -> null
     }
 
-    private fun retryIfServerSide(httpStatusCode: Int?, attempt: Int): RetryDecision =
-        if (httpStatusCode == null || httpStatusCode >= 500) backoff(attempt) else RetryDecision.GiveUp
+    private fun retryIf(serverSide: Boolean, attempt: Int): RetryDecision =
+        if (serverSide) backoff(attempt) else RetryDecision.GiveUp
 
     private fun backoff(attempt: Int): RetryDecision {
         val shift = (attempt - 1).coerceAtMost(30) // guard against Int overflow in `1 shl n`

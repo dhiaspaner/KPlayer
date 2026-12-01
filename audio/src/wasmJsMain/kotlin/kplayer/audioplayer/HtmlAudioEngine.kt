@@ -7,7 +7,6 @@ import kplayer.core.player.MediaEngine
 import kplayer.core.player.MediaEventReporter
 import kplayer.core.state.MediaSource
 import kplayer.core.state.NativeError
-import kplayer.core.state.toPlaybackError
 import org.w3c.dom.HTMLAudioElement
 import org.w3c.dom.events.Event
 
@@ -73,9 +72,7 @@ internal class HtmlAudioEngine : MediaEngine {
         // most browsers and `org.w3c.dom.MediaError` does not even bind it. So the
         // code is carried through to :core rather than flattened into prose that
         // would classify as Unknown.
-        reporter.reportError(
-            NativeError.mediaElement(code = audioElement.error?.code?.toInt()).toPlaybackError()
-        )
+        reporter.reportError(NativeError.mediaElement(code = audioElement.error?.code?.toInt()))
     }
 
     init {
@@ -120,7 +117,7 @@ internal class HtmlAudioEngine : MediaEngine {
     override fun play() {
         audioElement.play()
             .catch { error ->
-                reporter.reportError(NativeError.rejected(error.toString()).toPlaybackError())
+                reporter.reportError(NativeError.rejected(error.toString()))
                 null
             }
 

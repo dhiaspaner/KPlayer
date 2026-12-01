@@ -63,6 +63,24 @@ class AudioPlayerStateMachineTest {
     }
 
     @Test
+    fun `remote buffering ends without a second ready or playing notification`() {
+        val machine = playingMachine()
+        machine.onEvent(PlaybackEvent.BufferingStarted)
+        assertEquals(PlaybackStatus.Buffering, machine.state.value.status)
+        machine.onEvent(PlaybackEvent.BufferingEnded)
+        assertEquals(PlaybackStatus.Playing, machine.state.value.status)
+        machine.onEvent(PlaybackEvent.PositionSynced(1250))
+        assertEquals(1250L, machine.state.value.positionMs)
+        machine.onEvent(PlaybackEvent.BufferingStarted)
+        machine.onEvent(PlaybackEvent.PlaybackPaused)
+        machine.onEvent(PlaybackEvent.BufferingEnded)
+        assertEquals(PlaybackStatus.Paused, machine.state.value.status)
+        machine.onEvent(PlaybackEvent.LoadRequested(source))
+        machine.onEvent(PlaybackEvent.BufferingEnded)
+        assertEquals(PlaybackStatus.Buffering, machine.state.value.status)
+    }
+
+    @Test
     fun `pause while playing enters paused`() {
         val machine = playingMachine()
 

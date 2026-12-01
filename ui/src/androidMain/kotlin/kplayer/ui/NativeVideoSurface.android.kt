@@ -84,16 +84,16 @@ actual fun NativeVideoSurface(
         )
     }
 
-    // Pause on ON_PAUSE so audio does not continue over another screen. Routed
-    // as a PlaybackAction, not straight to ExoPlayer, so the state machine and
-    // the interruption engine observe the pause. The engine is deliberately
-    // *not* released here — that belongs to whoever owns it.
-    DisposableEffect(lifecycleOwner, player) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) player.onAction(PlaybackAction.Pause)
+    // A managed player already observes process lifecycle and applies its interruption
+    // policy. Activity ON_PAUSE also fires when entering PiP, while video is still visible.
+    if (player !is KMediaManager<*, *>) {
+        DisposableEffect(lifecycleOwner, player) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) player.onAction(PlaybackAction.Pause)
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 }
 
@@ -225,7 +225,10 @@ private class VideoSurfaceHost(
     fun detach() {
         val player = attachedPlayer ?: return
         player.removeListener(listener)
-        player.clearVideoSurface()
+        when (videoView) {
+            is SurfaceView -> player.clearVideoSurfaceView(videoView)
+            is TextureView -> player.clearVideoTextureView(videoView)
+        }
         controlView.player = null
         attachedPlayer = null
     }

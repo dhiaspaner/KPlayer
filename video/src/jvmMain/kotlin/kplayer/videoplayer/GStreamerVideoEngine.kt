@@ -7,7 +7,6 @@ import kplayer.core.player.MediaEngine
 import kplayer.core.player.MediaEventReporter
 import kplayer.core.state.MediaSource
 import kplayer.core.state.NativeError
-import kplayer.core.state.toPlaybackError
 import kplayer.videoplayer.frame.FrameBuffer
 import kplayer.videoplayer.frame.FrameOutputFailures
 import kplayer.videoplayer.frame.VideoFrame
@@ -142,7 +141,7 @@ internal class GStreamerVideoEngine : MediaEngine, VideoFrameSource {
     }
 
     private val errorListener = Bus.ERROR { _: GstObject, code: Int, message: String ->
-        reporter.reportError(NativeError.gstreamer(code, message).toPlaybackError())
+        reporter.reportError(NativeError.gstreamer(code, message))
     }
 
     private val bufferingListener = Bus.BUFFERING { _: GstObject, percent: Int ->

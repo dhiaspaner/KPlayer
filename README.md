@@ -392,8 +392,7 @@ a fake is just another implementation. For controls with no player at all, use t
 
 ## Running the sample app
 
-The sample has two screens: a 16:9 workbench exposing every knob the library has, and a
-vertical short-form feed showing player handover between pages.
+Run `./gradlew :studio:runStudio` for KPlayer Studio on desktop. The view menu switches between the connected app and its independent component gallery. Studio also runs in the Android, iOS and Wasm sample hosts. The original workbench and short-form feed remain available in the legacy sample. [Integration guide, sample media and platform matrix](studio/INTEGRATION.md)
 
 **Android**
 

@@ -1,28 +1,39 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
 package com.dhiachemingui.kplayer.sample
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
+import androidx.compose.runtime.*
+import org.w3c.dom.events.Event
 import kotlinx.browser.document
+import kotlinx.browser.window
 import sample.SampleApp
+import studio.StudioApplication
+import studio.StudioPlayback
 
-/**
- * Web entry point.
- *
- * No context or session setup: `appContext` is Android-only, and `WebAudioSession` has
- * nothing to acquire because the browser arbitrates audio itself.
- *
- * Video renders through Compose's HTML interop: `WebVideoPlayer` decodes into a real
- * `<video>` element and `NativeVideoSurface`'s web actual composes that element into
- * the Compose scene with `WebElementView`, so the shared control overlay draws over it
- * exactly as it does on Android and iOS. Audio on web is fully working too.
- *
- * One browser rule worth knowing when trying this: playback before any user gesture is
- * rejected by autoplay policy, and both HTML engines surface that as
- * `PlaybackFeedback.Failed` rather than failing silently. Click something first.
- */
+private fun browserFullscreen(value: Boolean): Unit = js("""{
+    const element = document.documentElement;
+    if (value) element.requestFullscreen?.()?.catch(() => {});
+    else if (document.fullscreenElement) document.exitFullscreen?.()?.catch(() => {});
+}""")
+private fun isFullscreen(): Boolean = js("!!document.fullscreenElement")
+
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
-    ComposeViewport(document.body!!) {
-        SampleApp()
+    if (window.location.search == "?legacy") {
+        ComposeViewport(document.body!!) { SampleApp() }
+    } else {
+        val owner = StudioPlayback()
+        window.addEventListener("beforeunload", { owner.close() })
+        ComposeViewport(document.body!!) {
+            var fullscreen by remember { mutableStateOf(isFullscreen()) }
+            DisposableEffect(Unit) {
+                val changed: (Event) -> Unit = { fullscreen = isFullscreen() }
+                document.addEventListener("fullscreenchange", changed)
+                onDispose { document.removeEventListener("fullscreenchange", changed) }
+            }
+            StudioApplication(owner, onFullscreen = ::browserFullscreen, hostFullscreen = fullscreen)
+        }
     }
 }

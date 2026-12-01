@@ -49,7 +49,7 @@ actual fun AudioPlayer(
  * unless Compose installs one, and GStreamer is safe to drive from any thread.
  */
 class DesktopAudioPlayer(
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)),
 ) : EngineMediaPlayer<AudioPlayerState>(
     engine = DesktopAudioEngines.create(),
     initialState = AudioPlayerState(),
@@ -69,7 +69,7 @@ private class UnavailableAudioPlayer(
 ) : MediaPlayer<MediaSource, AudioPlayerState> {
 
     private val machine = PlaybackStateMachine(AudioPlayerState())
-    private val _events = MutableSharedFlow<PlaybackEvent>()
+    private val _events = MutableSharedFlow<PlaybackEvent>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
 
     override val state: StateFlow<AudioPlayerState> = machine.state
     override val events: SharedFlow<PlaybackEvent> = _events.asSharedFlow()
@@ -78,12 +78,17 @@ private class UnavailableAudioPlayer(
     override fun play() = reject()
     override fun pause() = reject()
     override fun stop() = reject()
-    override fun release() = reject()
+    override fun release() = report(PlaybackEvent.ReleaseRequested)
     override fun seekTo(positionMs: Long) = reject()
     override fun setPlaybackSpeed(speed: Float) = reject()
     override fun setVolume(volume: Float) = reject()
 
     private fun reject() {
-        _events.tryEmit(PlaybackEvent.Failure(PlaybackError.Unknown(reason)))
+        report(PlaybackEvent.Failure(PlaybackError.Unknown(reason)))
+    }
+
+    private fun report(event: PlaybackEvent) {
+        machine.onEvent(event)
+        _events.tryEmit(event)
     }
 }

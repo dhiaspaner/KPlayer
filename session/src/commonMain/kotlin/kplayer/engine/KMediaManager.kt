@@ -7,7 +7,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kplayer.core.MediaPlayer
@@ -71,7 +70,10 @@ class KMediaManager<
         // neither source replays, so a merge merely *scheduled* on the scope would
         // drop whatever was reported between construction and its first dispatch.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            merge(player.events, managerEvents.receiveAsFlow()).collect { _events.emit(it) }
+            player.events.collect { _events.emit(it) }
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            managerEvents.receiveAsFlow().collect { _events.emit(it) }
         }
 
         // Kept subscribed for the manager's full lifetime, including while
@@ -121,6 +123,8 @@ class KMediaManager<
             // landing whenever the scope gets round to it.
             managerEvents.trySend(PlaybackEvent.Failure(PlaybackError.AudioSessionDenied))
     }
+
+    override fun onAction(action: kplayer.core.event.PlaybackAction) = super<MediaPlayer>.onAction(action)
 
     override fun load(source: MediaSource) {
         runIfAudioSessionAvailable { player.load(source) }

@@ -6,10 +6,11 @@ import kplayer.core.state.PlaybackError
  * Three desktop vocabularies behind one seam.
  *
  * The JVM is the one target with more than one backend: GStreamer everywhere,
- * AVFoundation through JNA on macOS, MFPlay on Windows — and each fails in its own
- * terms. A bus `ERROR` carries a code and a message, a failed `AVPlayerItem` carries
- * an `NSError` domain and code, and MFPlay simply throws. Whichever one an engine
- * has, it builds a [NativeError] and the classification is the same call.
+ * AVFoundation through JNA on macOS, Media Foundation on Windows — and each fails in
+ * its own terms. A bus `ERROR` carries a code and a message, a failed `AVPlayerItem`
+ * carries an `NSError` domain and code, an `IMFMediaEngine` carries an
+ * `MF_MEDIA_ENGINE_ERR` code, and any of the three can simply throw. Whichever one an
+ * engine has, it builds a [NativeError] and the classification is the same call.
  *
  * The Apple half classifies through `appleErrorPlaybackError` in `appleSharedMain` —
  * the same table iOS uses, reached here from a completely different interop.
@@ -20,9 +21,10 @@ actual class NativeError private constructor(
     internal val gstreamerCode: Int?,
     internal val appleDomain: String?,
     internal val appleCode: Long?,
+    internal val mediaFoundationCode: Int?,
 ) {
-    /** What a call into a desktop backend threw — including an MFPlay poll tick. */
-    actual constructor(cause: Throwable?) : this(cause, cause?.message, null, null, null)
+    /** What a call into a desktop backend threw — including a poll tick. */
+    actual constructor(cause: Throwable?) : this(cause, cause?.message, null, null, null, null)
 
     companion object {
         /**
@@ -33,7 +35,7 @@ actual class NativeError private constructor(
          * classification onto the text.
          */
         fun gstreamer(code: Int, message: String): NativeError =
-            NativeError(null, message, code, null, null)
+            NativeError(null, message, code, null, null, null)
 
         /**
          * An `NSError` read off AVFoundation by `objc_msgSend`.
@@ -42,14 +44,51 @@ actual class NativeError private constructor(
          * Kotlin/Native interop, and from here on the two are indistinguishable.
          */
         fun avError(domain: String?, code: Long, description: String? = null): NativeError =
-            NativeError(null, description, null, domain, code)
+            NativeError(null, description, null, domain, code, null)
+
+        /**
+         * An `IMFMediaEngine`'s error code, from `IMFMediaError::GetErrorCode`.
+         *
+         * @param code an `MF_MEDIA_ENGINE_ERR_*` value. Callers pass whatever the
+         *   engine reported; `0` (`NOERROR`) is not a failure and is only ever seen
+         *   here if a caller reports one, in which case it stays
+         *   [PlaybackError.Unknown] rather than inventing a fault.
+         */
+        fun mediaFoundation(code: Int, message: String? = null): NativeError =
+            NativeError(null, message, null, null, null, code)
     }
 }
 
 actual fun NativeError.toPlaybackError(): PlaybackError = when {
     gstreamerCode != null -> gstreamerPlaybackError(gstreamerCode, message.orEmpty())
     appleCode != null -> appleErrorPlaybackError(appleDomain, appleCode, message, cause)
+    mediaFoundationCode != null -> mediaFoundationPlaybackError(mediaFoundationCode, message)
     else -> cause?.jdkPlaybackError() ?: PlaybackError.Unknown(message)
+}
+
+/**
+ * An `MF_MEDIA_ENGINE_ERR` code in [PlaybackError]'s terms.
+ *
+ * The cleanest table of the three desktop backends, and not by luck: `IMFMediaEngine`
+ * implements the HTML5 media element, so its error codes *are* `MediaError`'s —
+ * `ABORTED`, `NETWORK`, `DECODE`, `SRC_NOT_SUPPORTED` at the same four values the
+ * browser uses, plus `ENCRYPTED`. The wasmJs actual classifies the same four
+ * identically; keeping the two in step is deliberate.
+ */
+private fun mediaFoundationPlaybackError(code: Int, message: String?): PlaybackError {
+    val detail = message ?: "Media Foundation error $code"
+    return when (code) {
+        MF_ERR_ABORTED -> PlaybackError.Aborted(detail)
+        MF_ERR_NETWORK -> PlaybackError.Network(message = detail)
+        MF_ERR_DECODE -> PlaybackError.Decoder(detail)
+        MF_ERR_SRC_NOT_SUPPORTED -> PlaybackError.Source(detail)
+
+        // A licence this machine cannot use is unusable on the next attempt too,
+        // which is the treatment media3's DRM range gets as well.
+        MF_ERR_ENCRYPTED -> PlaybackError.Source(detail)
+
+        else -> PlaybackError.Unknown(detail)
+    }
 }
 
 /**
@@ -83,3 +122,11 @@ private fun gstreamerPlaybackError(code: Int, message: String): PlaybackError {
 }
 
 private fun String.containsAny(vararg needles: String): Boolean = needles.any { it in this }
+
+// MF_MEDIA_ENGINE_ERR, spelled out because :core has no Media Foundation binding.
+// Values 1..4 are the HTML5 MediaError codes verbatim; 5 is Media Foundation's own.
+private const val MF_ERR_ABORTED = 1
+private const val MF_ERR_NETWORK = 2
+private const val MF_ERR_DECODE = 3
+private const val MF_ERR_SRC_NOT_SUPPORTED = 4
+private const val MF_ERR_ENCRYPTED = 5

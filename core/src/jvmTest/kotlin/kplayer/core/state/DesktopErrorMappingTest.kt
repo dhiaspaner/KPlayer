@@ -79,7 +79,36 @@ class DesktopErrorMappingTest {
         assertEquals("GStreamer error 9: Internal data stream error.", error.message)
     }
 
-    // ── A plain throw, from MFPlay's poll tick or any action ──────────────────
+    // ── Media Foundation ──────────────────────────────────────────────────────
+
+    /**
+     * `IMFMediaEngine` implements the HTML5 media element, so `MF_MEDIA_ENGINE_ERR`
+     * *is* `MediaError` for codes 1..4. These assert the same four verdicts
+     * `NativeError.wasmJs.kt` gives the browser, which is the point: one native
+     * condition, one classification, whichever platform reported it.
+     */
+    @Test
+    fun `media foundation codes classify as the html error model they copy`() {
+        assertIs<PlaybackError.Aborted>(mediaFoundation(1))
+        assertIs<PlaybackError.Network>(mediaFoundation(2))
+        assertIs<PlaybackError.Decoder>(mediaFoundation(3))
+        assertIs<PlaybackError.Source>(mediaFoundation(4))
+    }
+
+    @Test
+    fun `an encrypted stream is a source failure, not a decode one`() {
+        assertIs<PlaybackError.Source>(mediaFoundation(5))
+    }
+
+    @Test
+    fun `an unrecognised media foundation code stays unknown and keeps the code`() {
+        val error = mediaFoundation(99)
+
+        assertIs<PlaybackError.Unknown>(error)
+        assertEquals("Media Foundation error 99", error.message)
+    }
+
+    // ── A plain throw, from a poll tick or any action ─────────────────────────
 
     @Test
     fun `a missing native library is not the media's fault`() {
@@ -93,9 +122,27 @@ class DesktopErrorMappingTest {
         )
     }
 
+    /**
+     * What every desktop poll loop does with a throw. The throwable is kept, not
+     * flattened into a string: a caller that wants the stack that actually broke
+     * still has it.
+     */
+    @Test
+    fun `a throw from a poll tick keeps the throwable behind the description`() {
+        val thrown = java.io.IOException("socket died mid-read")
+
+        val error = NativeError(thrown).toPlaybackError()
+
+        assertIs<PlaybackError.Network>(error)
+        assertEquals(thrown, error.cause)
+    }
+
     private fun apple(domain: String, code: Long, description: String? = null): PlaybackError =
         NativeError.avError(domain, code, description).toPlaybackError()
 
     private fun gstreamer(code: Int, message: String): PlaybackError =
         NativeError.gstreamer(code, message).toPlaybackError()
+
+    private fun mediaFoundation(code: Int): PlaybackError =
+        NativeError.mediaFoundation(code).toPlaybackError()
 }

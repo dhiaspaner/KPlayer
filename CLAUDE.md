@@ -230,18 +230,42 @@ only place that gives the machine a failure. `PlaybackError` (in `:core`'s `kpla
 and defaults to `None`. A synchronous throw retries the action itself; an engine fault retries a
 reload, because a faulted engine has thrown its prepared item away.
 
-**Engines extract, `:core` classifies, and one `expect` joins them.** Whatever a platform hands an
+**Engines extract, `:core` classifies, `PlaybackRetryPolicy` decides.** Whatever a platform hands an
 engine — a media3 `errorCode`, a failed item's `NSError`, a GStreamer bus message, a `MediaError`
-code, a plain throw — the engine wraps in a `NativeError` and calls `toPlaybackError()`. That
-extension is the *only* `expect` in the error path. `NativeError` itself is an `expect class` whose
-fields are declared by each `actual`, so `commonMain` names no backend at all and every target's
-factories (`NativeError.media3`, `NativeError.avError`, `NativeError.gstreamer`,
-`NativeError.mediaElement` / `.rejected`) exist only where they mean something. The tables live with
-the actuals: `androidMain` for media3, `wasmJsMain` for the browser, `jvmMain` for GStreamer,
-`jvmSharedMain` for the JDK exceptions Android and desktop both throw, and `appleSharedMain` — a
-source set only `iosMain` and `jvmMain` see — for the `NSError` table the two Apple engines reach by
-completely different interop. An engine with nothing better to say still calls the
-`reportError(message: String)` shorthand and gets `PlaybackError.Unknown`.
+code, an `MF_MEDIA_ENGINE_ERR`, a plain throw — the engine wraps in a `NativeError` and hands it to
+`MediaEventReporter`, which runs `toPlaybackError()`. That extension is the *only* `expect` in the
+error path. `NativeError` itself is an `expect class` whose fields are declared by each `actual`, so
+`commonMain` names no backend at all and every target's factories (`NativeError.media3`,
+`NativeError.avError`, `NativeError.gstreamer`, `NativeError.mediaElement` / `.rejected`,
+`NativeError.mediaFoundation`) exist only where they mean something. The tables live with the
+actuals: `androidMain` for media3, `wasmJsMain` for the browser, `jvmMain` for GStreamer and Media
+Foundation, `jvmSharedMain` for the JDK exceptions Android and desktop both throw, and
+`appleSharedMain` — a source set only `iosMain` and `jvmMain` see — for the `NSError` table the two
+Apple engines reach by completely different interop.
+
+**Every failure path in every backend is one of exactly three calls**, and which one is decided by
+what the platform gave you, not by what the failure feels like:
+
+| the situation | the call |
+|---|---|
+| the platform described it (a code, an `NSError`, a bus message) | `reporter.reportError(NativeError.…)` |
+| something threw on a thread the engine owns (a poll tick, a wrapped callback) | `reporter.reportError(throwable)` |
+| nothing native to classify (a factory returned null, a URL would not parse) | `reporter.reportEngineFault(PlaybackError.…)` |
+
+Classification happens in exactly two places, and they meet in the same tables: `MediaEventReporter`
+for anything an engine reports asynchronously, and `EngineMediaPlayer.runAction` for a synchronous
+throw out of an action. **A backend never builds a `PlaybackError` from a native code** — that is a
+second copy of `:core`'s table that nothing keeps honest, and it is how the Windows and macOS desktop
+engines had already drifted apart on the identical failure. `reportEngineFault` is the one named
+exception, deliberately greppable so the handful of places that bypass classification stay small.
+
+The far end of that path is `PlaybackRetryPolicy`, which reads the `PlaybackError` and nothing else —
+so a mapping mistake shows up as a retry that never ends or a failure that gives up too early. The
+rule the policies share: a **missing HTTP status** means "nothing came back" for `Network` (a
+timeout, worth retrying) but means "this was never an HTTP transaction" for `Source` (a malformed
+container, a missing file, a codec the device lacks — retried only on an explicit 5xx).
+`ActionAwareRetryPolicy` is the shipped default; `ActionAwareRetryPolicyTest` in `:core`'s
+`commonTest` pins every action/error combination.
 
 When adding behaviour, put it in `EngineMediaPlayer` and test it against `FakeMediaEngine`. Only put
 something in an engine if it is native translation, and obey two rules there:

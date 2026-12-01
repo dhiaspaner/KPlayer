@@ -72,9 +72,9 @@ internal class FakeMediaEngine(
 
     // ── The native player's part, played by the test ──────────────────────────
     //
-    // Public wrappers over the protected `report…` calls a real engine makes from
-    // its native callbacks: same events, same route, chosen by the test instead of
-    // by ExoPlayer or AVFoundation.
+    // Public wrappers over the `report…` calls a real engine makes from its native
+    // callbacks: same events, same route, chosen by the test instead of by
+    // ExoPlayer or AVFoundation.
 
     fun emitPlaying(isPlaying: Boolean) = reporter.reportPlaying(isPlaying)
 
@@ -84,9 +84,15 @@ internal class FakeMediaEngine(
 
     fun emitCompleted() = reporter.reportCompleted()
 
-    fun emitError(error: PlaybackError) = reporter.reportError(error)
+    /**
+     * A failure already in `:core`'s vocabulary, so a test can aim at one variant
+     * without going through a platform table it has no access to in `commonTest`.
+     * A real engine reaches this event through `reportError(NativeError)` instead —
+     * the classification that produces is what the per-platform mapping tests cover.
+     */
+    fun emitError(error: PlaybackError) = reporter.reportEngineFault(error)
 
-    fun emitError(message: String) = reporter.reportError(message)
+    fun emitError(message: String) = reporter.reportEngineFault(message)
 
     // ── MediaEngine ───────────────────────────────────────────────────────────
 

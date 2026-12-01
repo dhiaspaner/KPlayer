@@ -52,7 +52,7 @@ kotlin {
         // KVO on AVPlayer's `rate` / `status` / `playbackLikelyToKeepUp` needs the
         // NSKeyValueObserving category, which isn't in the default Foundation bindings.
         compilations["main"].cinterops {
-            create("nskeyvalueobserving") {
+            create("audiokvo") {
                 defFile(
                     project.file(
                         "src/nativeInterop/cinterop/nskeyvalueobserving.def"

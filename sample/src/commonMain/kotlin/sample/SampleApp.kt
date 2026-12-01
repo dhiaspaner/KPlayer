@@ -67,7 +67,7 @@ fun SampleApp() {
 
 
         // Only the selected destination is composed, which matters more here
-        // than in an ordinary tabbed app: each screen builds its own engine via
+        // than in an ordinary tab  bed app: each screen builds its own engine via
         // rememberVideoPlayer, so composing both would put two players in
         // contention for one audio session. Switching tabs releases the outgoing
         // engine through that composable's DisposableEffect.
