@@ -13,16 +13,18 @@ import kplayer.observers.mac.CoreAudioOutput
  * sees [kplayer.interruption.InterruptionCause.HeadphonesDisconnected], which is
  * the same position every desktop was in before this.
  */
-actual fun createHardwareObserver(handler: PlaybackInterruptionHandler): HardwareObserver =
+actual fun createHardwareObserver(
+    handler: PlaybackInterruptionHandler,
+): HardwareObserver =
     if (isMac && CoreAudioOutput.isAvailable) {
-        MacHardwareObserver(handler)
+        MacHardwareObserver(handler = handler)
     } else {
         NoHardwareObserver
     }
 
 private val isMac: Boolean
     get() = System.getProperty("os.name").orEmpty().lowercase().let {
-        it.contains("mac") || it.contains("darwin")
+        it.contains(other = "mac") || it.contains(other = "darwin")
     }
 
 private object NoHardwareObserver : HardwareObserver {
@@ -50,6 +52,10 @@ internal class MacHardwareObserver(
     @Volatile
     private var route: OutputRoute? = null
 
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "kplayer-output-route").apply { isDaemon = true }
+    }
+    private val closed = java.util.concurrent.atomic.AtomicBoolean()
     private var registered: List<Pair<Int, Int>> = emptyList()
 
     /**
@@ -59,21 +65,35 @@ internal class MacHardwareObserver(
      * takes the whole process down. It has to outlive every registration.
      */
     private val listener = CoreAudioOutput.PropertyListener { _, _, _: Pointer?, _: Pointer? ->
-        onRouteChanged()
+        try {
+            worker.execute { if (!closed.get()) onRouteChanged() }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // A notification was already in flight when the listener was removed.
+        }
         0 // noErr
     }
 
     override fun start() {
-        if (registered.isNotEmpty()) return
-        val initial = CoreAudioOutput.currentRoute()
-        route = initial
-        registered = CoreAudioOutput.addListener(listener, initial?.deviceId)
+        worker.submit {
+            if (registered.isEmpty() && !closed.get()) {
+                val initial = CoreAudioOutput.currentRoute()
+                route = initial
+                registered = CoreAudioOutput.addListener(listener = listener, deviceId = initial?.deviceId)
+            }
+        }.get()
     }
 
     override fun stop() {
-        CoreAudioOutput.removeListener(listener, registered)
-        registered = emptyList()
-        route = null
+        if (!closed.compareAndSet(false, true)) return
+        try {
+            worker.submit {
+                CoreAudioOutput.removeListener(listener = listener, registered = registered)
+                registered = emptyList()
+                route = null
+            }.get()
+        } finally {
+            worker.shutdown()
+        }
     }
 
     /**
@@ -94,10 +114,10 @@ internal class MacHardwareObserver(
         // Re-register on the new device so the 3.5mm jack on *it* is watched too;
         // the data-source listener was bound to the device that just went away.
         if (previous.deviceId != current.deviceId) {
-            CoreAudioOutput.removeListener(listener, registered)
-            registered = CoreAudioOutput.addListener(listener, current.deviceId)
+            CoreAudioOutput.removeListener(listener = listener, registered = registered)
+            registered = CoreAudioOutput.addListener(listener = listener, deviceId = current.deviceId)
         }
 
-        outputRouteInterruption(previous, current)?.let(handler::onEvent)
+        outputRouteInterruption(previous = previous, current = current)?.let(block = handler::onEvent)
     }
 }

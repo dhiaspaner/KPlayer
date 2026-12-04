@@ -46,7 +46,9 @@ internal interface PixelSource {
      * @return `true` if a frame was published. `false` is ordinary — the decoder
      *   may simply have nothing for this time yet — and the pump will ask again.
      */
-    fun publishCurrentFrame(into: FrameBuffer): Boolean
+    fun publishCurrentFrame(
+        into: FrameBuffer,
+    ): Boolean
 }
 
 /**
@@ -116,7 +118,7 @@ internal class FramePump(
         val forced = refreshRequested || frames.latest() == null
         if (!forced && !source.hasNewFrame()) return
 
-        if (source.publishCurrentFrame(frames)) {
+        if (source.publishCurrentFrame(into = frames)) {
             // Cleared only on success: a forced copy that found nothing must stay
             // forced, or a seek landing between frames would be dropped.
             refreshRequested = false

@@ -7,10 +7,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** An event carrying a payload — the action and onEnter both get the instance. */
-private data class Dim(val level: Int) : Event
+private data class Dim(
+    val level: Int,
+) : Event
 
 /** A second payload event type used only to prove dispatch is keyed per class. */
-private data class Brighten(val level: Int) : Event
+private data class Brighten(
+    val level: Int,
+) : Event
 
 /**
  * What the `graph { }` DSL actually builds.
@@ -30,33 +34,33 @@ class GraphBuilderTest {
     @Test
     fun `allows declares a node that transitionTo can reach`() {
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) { allows(Light.Yellow) }
+            initialState(id = Light.Red)
+            state(id = Light.Red) { allows(Light.Yellow) }
         }.start()
 
-        assertEquals(Light.Yellow, machine.transitionTo(Light.Yellow))
+        assertEquals(expected = Light.Yellow, actual = machine.transitionTo(state = Light.Yellow))
     }
 
     @Test
     fun `a node that is never named is unreachable`() {
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) {}
+            initialState(id = Light.Red)
+            state(id = Light.Red) {}
         }.start()
 
-        assertNull(machine.transitionTo(Light.Yellow))
-        assertEquals(Light.Red, machine.currentState.id)
+        assertNull(actual = machine.transitionTo(state = Light.Yellow))
+        assertEquals(expected = Light.Red, actual = machine.currentState.id)
     }
 
     @Test
     fun `an event edge declares its destination node too`() {
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) { on<Signal.Go> { transitionTo(Light.Green) } }
+            initialState(id = Light.Red)
+            state(id = Light.Red) { on<Signal.Go> { transitionTo(id = Light.Green) } }
         }.start()
 
         // Green got a node purely by being an edge's destination.
-        assertEquals(Light.Green, machine.transitionTo(Light.Green))
+        assertEquals(expected = Light.Green, actual = machine.transitionTo(state = Light.Green))
     }
 
     // ── Edges declared by destination ─────────────────────────────────────────
@@ -69,41 +73,41 @@ class GraphBuilderTest {
     fun `an edge declared with onTransitionTo runs its action on transitionTo`() {
         var ran = 0
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) {
-                onTransitionTo(Light.Green) { execute { ran++ } }
+            initialState(id = Light.Red)
+            state(id = Light.Red) {
+                onTransitionTo(state = Light.Green) { execute { ran++ } }
             }
         }.start()
 
-        machine.transitionTo(Light.Green)
+        machine.transitionTo(state = Light.Green)
 
-        assertEquals(1, ran)
-        assertEquals(Light.Green, machine.currentState.id)
+        assertEquals(expected = 1, actual = ran)
+        assertEquals(expected = Light.Green, actual = machine.currentState.id)
     }
 
     @Test
     fun `an edge's onEnter and onExit bracket its action`() {
         val order = mutableListOf<String>()
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) {
+            initialState(id = Light.Red)
+            state(id = Light.Red) {
                 onExit { _, _ -> order += "node onExit" }
                 on<Signal.Go> {
                     onEnter { order += "edge onEnter" }
                     onExit { order += "edge onExit" }
-                    transitionTo(Light.Green) { order += "action" }
+                    transitionTo(id = Light.Green) { order += "action" }
                 }
             }
-            state(Light.Green) {
+            state(id = Light.Green) {
                 onEnter { _, _ -> order += "node onEnter" }
             }
         }.start()
 
-        machine.consume(Signal.Go)
+        machine.consume(event = Signal.Go)
 
         assertEquals(
-            listOf("node onExit", "edge onEnter", "action", "edge onExit", "node onEnter"),
-            order,
+            expected = listOf("node onExit", "edge onEnter", "action", "edge onExit", "node onEnter"),
+            actual = order,
         )
     }
 
@@ -112,13 +116,13 @@ class GraphBuilderTest {
     @Test
     fun `the instance overload of on registers the event's own class`() {
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) { on(Signal.Go) { transitionTo(Light.Green) } }
+            initialState(id = Light.Red)
+            state(id = Light.Red) { on(event = Signal.Go) { transitionTo(id = Light.Green) } }
         }.start()
 
-        machine.consume(Signal.Go)
+        machine.consume(event = Signal.Go)
 
-        assertEquals(Light.Green, machine.currentState.id)
+        assertEquals(expected = Light.Green, actual = machine.currentState.id)
     }
 
     /**
@@ -130,32 +134,32 @@ class GraphBuilderTest {
     @Test
     fun `registering a supertype does not catch its subtypes`() {
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) { on<Signal> { transitionTo(Light.Green) } }
+            initialState(id = Light.Red)
+            state(id = Light.Red) { on<Signal> { transitionTo(id = Light.Green) } }
         }.start()
 
-        machine.consume(Signal.Go)
+        machine.consume(event = Signal.Go)
 
         assertEquals(
-            Light.Red,
-            machine.currentState.id,
-            "on<Signal> should not have matched Signal.Go — dispatch is by exact class",
+            expected = Light.Red,
+            actual = machine.currentState.id,
+            message = "on<Signal> should not have matched Signal.Go — dispatch is by exact class",
         )
     }
 
     @Test
     fun `two payload event types on one node stay on their own edges`() {
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) {
-                on<Dim> { transitionTo(Light.Yellow) }
-                on<Brighten> { transitionTo(Light.Green) }
+            initialState(id = Light.Red)
+            state(id = Light.Red) {
+                on<Dim> { transitionTo(id = Light.Yellow) }
+                on<Brighten> { transitionTo(id = Light.Green) }
             }
         }.start()
 
-        machine.consume(Brighten(3))
+        machine.consume(event = Brighten(level = 3))
 
-        assertEquals(Light.Green, machine.currentState.id)
+        assertEquals(expected = Light.Green, actual = machine.currentState.id)
     }
 
     @Test
@@ -163,51 +167,51 @@ class GraphBuilderTest {
         var seenByAction: Event? = null
         var seenByEnter: Event? = null
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) {
-                on<Dim> { transitionTo(Light.Yellow) { seenByAction = it } }
+            initialState(id = Light.Red)
+            state(id = Light.Red) {
+                on<Dim> { transitionTo(id = Light.Yellow) { seenByAction = it } }
             }
-            state(Light.Yellow) {
+            state(id = Light.Yellow) {
                 onEnter { _, trigger -> seenByEnter = trigger }
             }
         }.start()
 
-        machine.consume(Dim(level = 7))
+        machine.consume(event = Dim(level = 7))
 
-        assertEquals(Dim(7), seenByAction)
-        assertEquals(Dim(7), seenByEnter)
+        assertEquals(expected = Dim(level = 7), actual = seenByAction)
+        assertEquals(expected = Dim(level = 7), actual = seenByEnter)
     }
 
     @Test
     fun `registering the same event twice keeps the last edge`() {
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) {
-                on<Signal.Go> { transitionTo(Light.Green) }
-                on<Signal.Go> { transitionTo(Light.Yellow) }
+            initialState(id = Light.Red)
+            state(id = Light.Red) {
+                on<Signal.Go> { transitionTo(id = Light.Green) }
+                on<Signal.Go> { transitionTo(id = Light.Yellow) }
             }
         }.start()
 
-        machine.consume(Signal.Go)
+        machine.consume(event = Signal.Go)
 
-        assertEquals(Light.Yellow, machine.currentState.id)
+        assertEquals(expected = Light.Yellow, actual = machine.currentState.id)
     }
 
     @Test
     fun `an edge back to the same state is a legal self transition`() {
         var entries = 0
         val machine = graph {
-            initialState(Parity.Even)
-            state(Parity.Even) {
+            initialState(id = Parity.Even)
+            state(id = Parity.Even) {
                 onEnter { _, _ -> entries++ }
-                on<Tick> { transitionTo(Parity.Even) }
+                on<Tick> { transitionTo(id = Parity.Even) }
             }
         }.start()
 
-        machine.consume(Tick)
+        machine.consume(event = Tick)
 
-        assertEquals(Parity.Even, machine.currentState.id)
-        assertEquals(2, entries, "one entry from start and one from the self edge")
+        assertEquals(expected = Parity.Even, actual = machine.currentState.id)
+        assertEquals(expected = 2, actual = entries, message = "one entry from start and one from the self edge")
     }
 
     // ── Build-time failure ────────────────────────────────────────────────────
@@ -222,8 +226,8 @@ class GraphBuilderTest {
     fun `an edge with an action but no destination fails while building`() {
         assertFailsWith<NullPointerException> {
             graph {
-                initialState(Light.Red)
-                state(Light.Red) {
+                initialState(id = Light.Red)
+                state(id = Light.Red) {
                     on<Signal.Go> { execute { } }
                 }
             }
@@ -234,8 +238,8 @@ class GraphBuilderTest {
     fun `a graph with no states at all starts Inactive and ignores everything`() {
         val machine = graph { }.start()
 
-        machine.consume(Signal.Go)
+        machine.consume(event = Signal.Go)
 
-        assertTrue(machine.currentState is MachineState.Inactive)
+        assertTrue(actual = machine.currentState is MachineState.Inactive)
     }
 }

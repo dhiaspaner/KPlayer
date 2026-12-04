@@ -1,42 +1,22 @@
-# `:sample` — the demo app
+# KPlayer Studio
 
-A Compose Multiplatform app running on **Android and iOS** from one shared UI, showing the same
-engine and the same control DSL driving two completely different playback experiences.
+KPlayer Studio is the sample application for Android, iOS, macOS, Windows, Linux and the web. Each standard launcher opens Discover. The shared UI and playback session live in `:studio`. The `:sample` module packages the platform apps.
 
----
+## Run Studio
 
-## Running it
+| Platform | Launch |
+|---|---|
+| Android | Run `./gradlew :sample:installDebug`, then open **KPlayer Studio**. The launcher activity is `.MainActivity`. |
+| iOS | Open `sample/iosApp/iosApp.xcodeproj` in Xcode, select the `iosApp` scheme and run it on a simulator or device. Its build phase embeds the Kotlin framework and Studio resources. |
+| macOS, Windows and Linux | Run `./gradlew :sample:run` (on Windows, `gradlew.bat :sample:run`). The Studio module's `:studio:run` and `:studio:runStudio` tasks open the same desktop app. |
+| Web | Run `./gradlew :sample:wasmJsBrowserDevelopmentRun` and open the root URL printed by Gradle. |
 
-### Android
+The view menu opens the component gallery. Studio includes bundled video and narration for offline playback. Desktop audio and Linux video require GStreamer. [Platform capabilities and media credits](../studio/INTEGRATION.md)
 
-```bash
-./gradlew :sample:installDebug
-```
+## Older SDK examples
 
-Entry point: `sample/src/androidMain/kotlin/MainActivity.kt`, which calls
-`initializeContext(this)` before any player is built — the one piece of Android setup the library
-requires.
+The original workbench and Reels screens are available on the web at `?legacy`. On Android, launch them explicitly with `adb shell am start -n com.dhiachemingui.kplayer.sample/.LegacySampleActivity`.
 
-### iOS
-
-The Xcode project is checked in — just open it:
-
-```bash
-open sample/iosApp/iosApp.xcodeproj
-```
-
-Build and run the `iosApp` scheme on a simulator or device. A build phase runs
-`./gradlew :sample:embedAndSignAppleFrameworkForXcode`, so the Kotlin framework is rebuilt and
-linked automatically (set `OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES` to skip it).
-
-Entry points: `sample/src/iosMain/kotlin/MainViewController.kt` on the Kotlin side,
-`iosApp/iOSApp.swift` + `ContentView.swift` on the Swift side.
-
-> Earlier revisions generated this project with [xcodegen](https://github.com/yonaskolb/XcodeGen)
-> from `project.yml`. That file was removed and the `.xcodeproj` committed instead, so any
-> instruction telling you to run `xcodegen generate` is out of date.
-
-## The two screens
 
 ### Normal — the workbench
 
@@ -73,18 +53,18 @@ the arriving page builds its own.
 A production feed would pre-warm the next page's media instead of starting cold on every swipe,
 which needs a player pool the library does not offer yet.
 
-## What to copy from it
+## Code in the older examples
 
 | Want to… | Look at |
 |---|---|
 | set up Android | `MainActivity.kt` — `initializeContext` |
-| set up iOS | `MainViewController.kt` and `iosApp/project.yml` |
+| set up iOS | `MainViewController.kt` and `iosApp/iosApp/ContentView.swift` |
 | drive chrome from outside the player | the top button rows in `NormalPlayerScreen` |
 | change interruption policy at runtime | the `MutableStateFlow<InterruptionConfig>` in `NormalPlayerScreen` |
 | render Compose subtitles | the `contentOverlay` in `NormalPlayerScreen` |
 | build a video feed | `ReelsScreen` |
 
-## Note on the media
+## Media in the older examples
 
 Both screens stream the same public clip over HTTPS, so the app needs network access — the sample
-manifest declares `INTERNET` and `ACCESS_NETWORK_STATE`. Nothing else in the app is persistent.
+manifest declares `INTERNET` and `ACCESS_NETWORK_STATE`. Studio stores its own preferences and library history.

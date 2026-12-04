@@ -31,7 +31,7 @@ class KMediaManagerEventsTest {
     fun `a denied audio session is reported on the manager's events`() = runTest {
         val session = FakeAudioSession().apply { grantOwnership = false }
         val player = FakePlayer()
-        val manager = createManager(player, session)
+        val manager = createManager(player = player, session = session)
 
         val seen = mutableListOf<PlaybackEvent>()
         backgroundScope.launch { manager.events.collect { seen += it } }
@@ -41,30 +41,30 @@ class KMediaManagerEventsTest {
         runCurrent()
 
         assertEquals<List<PlaybackEvent>>(
-            listOf(PlaybackEvent.Failure(PlaybackError.AudioSessionDenied)),
-            seen,
+            expected = listOf(element = PlaybackEvent.Failure(error = PlaybackError.AudioSessionDenied)),
+            actual = seen,
         )
         // Denial means the command never reached the player at all.
-        assertEquals(0, player.playCallCount)
+        assertEquals(expected = 0, actual = player.playCallCount)
     }
 
     @Test
     fun `the wrapped player's own events reach the manager's subscriber`() = runTest {
         val session = FakeAudioSession()
         val player = FakePlayer()
-        val manager = createManager(player, session)
+        val manager = createManager(player = player, session = session)
 
         val seen = mutableListOf<PlaybackEvent>()
         backgroundScope.launch { manager.events.collect { seen += it } }
         runCurrent()
 
-        player.emitEvent(PlaybackEvent.Ready(durationMs = 60_000L))
-        player.emitEvent(PlaybackEvent.PlaybackStarted)
+        player.emitEvent(event = PlaybackEvent.Ready(durationMs = 60_000L))
+        player.emitEvent(event = PlaybackEvent.PlaybackStarted)
         runCurrent()
 
         assertEquals<List<PlaybackEvent>>(
-            listOf(PlaybackEvent.Ready(60_000L), PlaybackEvent.PlaybackStarted),
-            seen,
+            expected = listOf(PlaybackEvent.Ready(durationMs = 60_000L), PlaybackEvent.PlaybackStarted),
+            actual = seen,
         )
     }
 
@@ -72,13 +72,13 @@ class KMediaManagerEventsTest {
     fun `both sources interleave on one stream`() = runTest {
         val session = FakeAudioSession()
         val player = FakePlayer()
-        val manager = createManager(player, session)
+        val manager = createManager(player = player, session = session)
 
         val seen = mutableListOf<PlaybackEvent>()
         backgroundScope.launch { manager.events.collect { seen += it } }
         runCurrent()
 
-        player.emitEvent(PlaybackEvent.PlaybackStarted)
+        player.emitEvent(event = PlaybackEvent.PlaybackStarted)
         runCurrent()
 
         session.grantOwnership = false
@@ -86,11 +86,11 @@ class KMediaManagerEventsTest {
         runCurrent()
 
         assertEquals<List<PlaybackEvent>>(
-            listOf(
+            expected = listOf(
                 PlaybackEvent.PlaybackStarted,
-                PlaybackEvent.Failure(PlaybackError.AudioSessionDenied),
+                PlaybackEvent.Failure(error = PlaybackError.AudioSessionDenied),
             ),
-            seen,
+            actual = seen,
         )
     }
 
@@ -102,26 +102,26 @@ class KMediaManagerEventsTest {
     fun `an action goes through audio-session arbitration too`() = runTest {
         val session = FakeAudioSession().apply { grantOwnership = false }
         val player = FakePlayer()
-        val manager = createManager(player, session)
+        val manager = createManager(player = player, session = session)
 
         val seen = mutableListOf<PlaybackEvent>()
         backgroundScope.launch { manager.events.collect { seen += it } }
         runCurrent()
 
-        manager.onAction(PlaybackAction.Play)
+        manager.onAction(action = PlaybackAction.Play)
         runCurrent()
 
         assertEquals(
-            0,
-            player.playCallCount,
-            "onAction(Play) reached the player despite a denied audio session. " +
+            expected = 0,
+            actual = player.playCallCount,
+            message = "onAction(Play) reached the player despite a denied audio session. " +
                 "KMediaManager must override onAction and delegate to super: " +
                 "without it, `by player` forwards the action straight to the wrapped " +
                 "player, whose default onAction calls its own play().",
         )
         assertTrue(
-            seen.contains(PlaybackEvent.Failure(PlaybackError.AudioSessionDenied)),
-            "onAction(Play) bypassed the audio session; saw $seen",
+            actual = seen.contains(element = PlaybackEvent.Failure(error = PlaybackError.AudioSessionDenied)),
+            message = "onAction(Play) bypassed the audio session; saw $seen",
         )
     }
 }
@@ -134,14 +134,14 @@ private fun TestScope.createManager(
     val manager = KMediaManager(
         player = player,
         playbackInterruptionHandler = DefaultPlaybackInterruptionHandler(
-            config = MutableStateFlow(InterruptionConfig.MediaPlayerDefault),
+            config = MutableStateFlow(value = InterruptionConfig.MediaPlayerDefault),
             player = player,
             audioSession = session,
         ),
         observers = emptyList(),
         audioSessionCoordinator = AudioSessionCoordinator(
             session = session,
-            config = MutableStateFlow(AudioSessionConfig(mode = AudioSessionMode.Music)),
+            config = MutableStateFlow(value = AudioSessionConfig(mode = AudioSessionMode.Music)),
         ),
         scope = backgroundScope,
     )

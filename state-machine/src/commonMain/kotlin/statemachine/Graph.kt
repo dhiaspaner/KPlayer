@@ -7,8 +7,10 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.reflect.KClass
 
-fun graph(initBlock: GraphBuilder.() -> Unit): Graph {
-    return GraphBuilder().apply(initBlock).build()
+fun graph(
+    initBlock: GraphBuilder.() -> Unit,
+): Graph {
+    return GraphBuilder().apply(block = initBlock).build()
 }
 
 /**
@@ -69,7 +71,9 @@ class Graph internal constructor(
      * updates atomic with the transition, rather than merely adjacent to it. Re-entrant,
      * so calling [consume] inside [block] is fine.
      */
-    fun <T> withTransitionLock(block: () -> T): T = guard.withGuard(block)
+    fun <T> withTransitionLock(
+        block: () -> T,
+    ): T = guard.withGuard(block = block)
 
     inline fun <reified T : State> observe(): Flow<T> {
         @Suppress("UNCHECKED_CAST")
@@ -80,12 +84,14 @@ class Graph internal constructor(
 
     fun observeStateChanges(): Flow<MachineState> = machineStateObserver
 
-    fun start(startingState: MachineState = initialState): Graph = withTransitionLock {
+    fun start(
+        startingState: MachineState = initialState,
+    ): Graph = withTransitionLock {
         if (startingState is MachineState.Traversing) {
             throw IllegalArgumentException("Invalid initial state")
         }
 
-        doStart(startingState)
+        doStart(startingState = startingState)
 
         this
     }
@@ -95,11 +101,13 @@ class Graph internal constructor(
      * An event with no edge is ignored. Returns once the transition — and any
      * [Decision] chain it triggers — has been committed.
      */
-    fun consume(event: Event): Unit = withTransitionLock {
+    fun consume(
+        event: Event,
+    ): Unit = withTransitionLock {
         val state = currentState as? MachineState.Dwelling ?: return@withTransitionLock
-        val validNode = findNode(state.id)
-        validNode?.edgeTriggers?.get(event::class)?.let {
-            moveViaEdge(it, event)
+        val validNode = findNode(id = state.id)
+        validNode?.edgeTriggers?.get(key = event::class)?.let {
+            moveViaEdge(edge = it, trigger = event)
         }
         Unit
     }
@@ -108,12 +116,17 @@ class Graph internal constructor(
      * Moves to [state] regardless of whether an edge was declared for it — the escape
      * hatch for transitions valid from anywhere. Returns `null` if no such node exists.
      */
-    fun transitionTo(state: State, trigger: Event? = null): State? = withTransitionLock {
-        val validNode = findNode(state) ?: return@withTransitionLock null
-        doTransition(validNode, trigger)
+    fun transitionTo(
+        state: State,
+        trigger: Event? = null,
+    ): State? = withTransitionLock {
+        val validNode = findNode(id = state) ?: return@withTransitionLock null
+        doTransition(node = validNode, trigger = trigger)
     }
 
-    override fun equals(other: Any?): Boolean {
+    override fun equals(
+        other: Any?,
+    ): Boolean {
         if (this === other) return true
         if (other !is Graph) return false
 
@@ -145,19 +158,28 @@ class Graph internal constructor(
     }
 }
 
-class Node(val id: State) {
+class Node(
+    val id: State,
+) {
     val edgeTriggers: MutableMap<KClass<out Event>, Edge> = mutableMapOf()
     var onEnter: StateVisitor = StateVisitor { _, _ -> }
     var onExit: StateVisitor = StateVisitor { _, _ -> }
     var decision: Decision? = null
 
-    override fun equals(other: Any?) = if (other is Node) other.id == id else false
+    override fun equals(
+        other: Any?,
+    ) = if (other is Node) other.id == id else false
 
     override fun hashCode(): Int = id.hashCode()
 }
 
-data class Edge (val from: Node, val to: Node) {
-    constructor(edge: Pair<State, State>) : this(Node(edge.first), Node(edge.second))
+data class Edge (
+    val from: Node,
+    val to: Node,
+) {
+    constructor(
+        edge: Pair<State, State>,
+    ) : this(from = Node(id = edge.first), to = Node(id = edge.second))
 
     var onEnter: EdgeVisitor = EdgeVisitor { }
     var onExit: EdgeVisitor = EdgeVisitor { }
@@ -165,5 +187,7 @@ data class Edge (val from: Node, val to: Node) {
 }
 
 fun interface EdgeVisitor {
-    fun accept(edge: Pair<State, State>)
+    fun accept(
+        edge: Pair<State, State>,
+    )
 }

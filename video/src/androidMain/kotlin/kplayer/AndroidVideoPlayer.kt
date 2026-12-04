@@ -27,10 +27,12 @@ class AndroidVideoPlayer private constructor(
 ) : EngineMediaPlayer<VideoPlayerState>(
     engine = exoEngine,
     initialState = VideoPlayerState(),
-    scope = scope,
+    scope = CoroutineScope(context = scope.coroutineContext + Dispatchers.Main),
     reduceCustom = VideoCueReducer,
     onLoad = VideoOnLoad,
 ) {
+
+    val surfaces get() = exoEngine.surfaces
 
     /**
      * @param scope scope every [PlaybackAction] is dispatched on. Must be
@@ -38,8 +40,9 @@ class AndroidVideoPlayer private constructor(
      */
     constructor(
         context: Context,
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    ) : this(exoEngine = ExoVideoEngine(context), scope)
+        scope: CoroutineScope = CoroutineScope(context = SupervisorJob() + Dispatchers.Main),
+        mode: kplayer.core.audio.AudioSessionMode = kplayer.core.audio.AudioSessionMode.Movie,
+    ) : this(exoEngine = ExoVideoEngine(context = context, mode = mode), scope = scope)
 
     /**
      * The engine instance, exposed **only** so a Compose `PlayerView` can attach to

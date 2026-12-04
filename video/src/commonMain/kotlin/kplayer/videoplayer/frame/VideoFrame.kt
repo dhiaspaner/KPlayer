@@ -1,5 +1,7 @@
 package kplayer.videoplayer.frame
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.concurrent.Volatile
 
@@ -17,8 +19,7 @@ import kotlin.concurrent.Volatile
  * not by width.
  *
  * The array is **owned by the buffer that produced it** and will be overwritten
- * once enough newer frames have been published — see [FrameBuffer]. Copy it if you
- * need to keep it.
+ * once enough newer frames have been published — see [FrameBuffer]. Use [readPixels] while reading or copying it.
  *
  * Constructible on purpose, even though engines publish through `FrameBuffer`: a
  * fake [VideoFrameSource] is how you render a player in a `@Preview`, a screenshot
@@ -32,7 +33,27 @@ class VideoFrame(
     val pixels: ByteArray,
     /** Monotonic per source. Lets a consumer skip redrawing a frame it already drew. */
     val sequence: Long,
-)
+) {
+    private val readers = MutableStateFlow(value = 0)
+
+    /** Pins the pixels for a bounded read. Returns null if this slot has been recycled. */
+    fun <T> readPixels(
+        read: (ByteArray) -> T,
+    ): T? {
+        while (true) {
+            val count = readers.value
+            if (count < 0) return null
+            if (readers.compareAndSet(expect = count, update = count + 1)) break
+        }
+        return try {
+            read(pixels)
+        } finally {
+            readers.update { it - 1 }
+        }
+    }
+
+    internal fun retire(): Boolean = readers.compareAndSet(expect = 0, update = -1)
+}
 
 /**
  * An engine that can decode into frames the renderer draws itself, rather than
@@ -75,7 +96,9 @@ interface VideoFrameSource {
      * attach and detach, so switching render modes starts and stops the decode
      * without disturbing playback.
      */
-    fun setFrameOutputEnabled(enabled: Boolean)
+    fun setFrameOutputEnabled(
+        enabled: Boolean,
+    )
 
     /**
      * Why this source is producing nothing, or `null` if it has not failed.
@@ -111,20 +134,12 @@ interface VideoFrameSource {
  * a video player wants anyway: a frame nobody drew in time is a frame nobody
  * should draw late.
  *
- * ### Why three slots
- *
- * The arrays are recycled, because allocating 33 MB per frame at 60fps is 2 GB/s
- * of garbage. Recycling means a slot handed to the renderer must not be
- * overwritten while it is still being read, and with [SLOTS] slots rotating, the
- * producer does not return to a given array until [SLOTS] more frames have been
- * published. One slot would tear on every frame and two would tear whenever the
- * renderer was mid-draw; three gives the renderer a full frame of slack while
- * costing one more buffer. A renderer that lags more than that gets a torn frame
- * rather than a stall, which is the correct trade for video.
+ * Three slots allow decoding to proceed while a renderer pins an earlier frame.
+ * If every reusable slot is pinned the producer drops the incoming frame.
  */
 internal class FrameBuffer {
 
-    private val slots = arrayOfNulls<ByteArray>(SLOTS)
+    private val slots = arrayOfNulls<VideoFrame>(size = SLOTS)
     private var nextSlot = 0
     private var sequence = 0L
 
@@ -150,22 +165,29 @@ internal class FrameBuffer {
      *   be a recycled array holding an older frame's pixels, so it must be filled
      *   completely rather than patched.
      */
-    fun publish(width: Int, height: Int, rowBytes: Int, fill: (ByteArray) -> Unit) {
+    fun publish(
+        width: Int,
+        height: Int,
+        rowBytes: Int,
+        fill: (ByteArray) -> Unit,
+    ) {
         if (width <= 0 || height <= 0 || rowBytes <= 0) return
 
+        if (height > Int.MAX_VALUE / rowBytes) return
         val required = rowBytes * height
-        val slot = nextSlot
-        nextSlot = (nextSlot + 1) % SLOTS
-
-        // Reallocated only when the geometry changes — a resolution switch mid-
-        // stream, or the first frame. Steady state never allocates.
-        val existing = slots[slot]
-        val array = if (existing != null && existing.size == required) existing else {
-            ByteArray(required).also { slots[slot] = it }
+        repeat(times = SLOTS) {
+            val slot = nextSlot
+            nextSlot = (nextSlot + 1) % SLOTS
+            val previous = slots[slot]
+            if (previous != null && (previous === latest || !previous.retire())) return@repeat
+            slots[slot] = null
+            val pixels = previous?.pixels?.takeIf { it.size == required } ?: ByteArray(size = required)
+            fill(pixels)
+            val frame = VideoFrame(width = width, height = height, rowBytes = rowBytes, pixels = pixels, sequence = ++sequence)
+            slots[slot] = frame
+            latest = frame
+            return
         }
-
-        fill(array)
-        latest = VideoFrame(width, height, rowBytes, array, ++sequence)
     }
 
     fun latest(): VideoFrame? = latest
@@ -179,7 +201,7 @@ internal class FrameBuffer {
      */
     fun clear() {
         latest = null
-        slots.fill(null)
+        slots.fill(element = null)
         nextSlot = 0
     }
 

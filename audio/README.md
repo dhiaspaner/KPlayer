@@ -69,7 +69,7 @@ on the JVM with no device and no media. See [Testing](#testing).
 ```kotlin
 interface MediaEngine {
     val events: Flow<PlaybackEvent>               // facts out; never replays
-    fun setSource(source: MediaSource): Boolean   // false = cannot represent it
+    fun setSource(source: MediaSource, generation: Long): Boolean   // false = cannot represent it
     fun prepare()
     fun play(); fun pause(); fun seekTo(positionMs: Long)
     fun setSpeed(speed: Float); fun setVolume(volume: Float)   // volume pre-clamped
@@ -130,8 +130,7 @@ Caller     →  MediaPlayer.play()
            →  PlaybackStateMachine     →  updates StateFlow<AudioPlayerState>
 ```
 
-Commands go down as `PlaybackAction`, facts come up as `PlaybackEvent`, and the two never cross.
-`state` therefore reflects what the engine *did*, not what was asked of it.
+Commands update intention. Accepted native observations update activity and readiness.
 
 ### `AudioPlayerState`
 
@@ -141,25 +140,7 @@ gapless, metadata) without either module inheriting the other's concerns.
 
 ### State machine
 
-`:core`'s `PlaybackStateMachine<AudioPlayerState>` uses `:state-machine`'s `graph { }` DSL: one node per `PlaybackStatus`,
-transitions keyed by `PlaybackEvent` type. Four events bypass the graph:
-
-| Event | Why |
-|---|---|
-| `PositionSynced` | fires twice a second, carries no status meaning |
-| `SpeedChanged` / `VolumeChanged` | status-neutral |
-| `Failure` / `ReleaseRequested` | valid from *any* state, so they use `transitionTo` directly |
-| `SubtitleCueChanged` | cannot happen without a surface — absorbed, not dispatched |
-
-**The machine takes no scope at all.** `onEvent` applies the event on the calling thread, under the
-graph's re-entrant transition lock, and returns only once the state has been committed — so a
-platform callback can read the resulting state on the next line, and no dispatcher choice can make
-that untrue. It also means the machine can be driven from a plain JVM test with no main dispatcher
-installed; `AudioPlayerStateMachineTest` pins the synchrony down.
-
-The one scope a backend does take is its **action** scope, which dispatches commands to the native
-player and must stay main-thread bound — ExoPlayer rejects calls from anywhere else, and `AVPlayer`
-mutation off the main thread is undefined.
+The shared graph projects status. PlaybackDetails tracks generation, preparation, buffering, suppression, activity, pending seeks and recovery. Native callbacks enqueue observations and the player commits them on its dispatcher. [Playback state and transitions](../docs/playback-architecture.md)
 
 ## Platform specifics
 
@@ -184,9 +165,9 @@ Each engine is a thin adapter; the player class above it holds nothing but the n
 
 - **`AVPlayer`, not `AVAudioPlayer`**: the latter only plays fully-available local data, so it
   cannot stream a URL or handle HLS.
-- KVO on `rate` (play/pause), `status` (ready/failed) and `playbackLikelyToKeepUp` (buffering),
+- KVO on `timeControlStatus` (playing, waiting, paused), `status` (ready/failed) and `playbackLikelyToKeepUp` (buffering),
   plus `AVPlayerItemDidPlayToEndTimeNotification` for completion.
-- Observers live in `kplayer.audioplayer` (`AudioRateObserver`, `AudioItemStatusObserver`,
+- Observers live in `kplayer.audioplayer` (`AudioTimeControlObserver`, `AudioItemStatusObserver`,
   `AudioBufferingObserver`) with their own copy of the `nskeyvalueobserving` cinterop def —
   distinct names and package from `:video`'s equivalents so both modules can be linked into one
   iOS framework. `observeValueForKeyPath` cannot be overridden on `NSObject` from Kotlin/Native,
@@ -221,27 +202,16 @@ What is left in each module is only what genuinely differs:
 |---|---|---|
 | State | `AudioPlayerState` | `VideoPlayerState` + `activeSubtitle` |
 | Machine hooks | none | `VideoCueReducer`, `VideoOnLoad` |
-| Engines | `ExoAudioEngine`, `AvAudioEngine` | inline in the players — **not yet on the seam** |
-
-Two places where this module is still ahead and `:video` has not caught up:
-
-- **No engine seam in `:video`.** `AndroidVideoPlayer` and `IosVideoPlayer` still hold their logic
-  inline, so only their state machine is tested. Porting them onto `MediaEngine` is the obvious next
-  step, and would let them reuse `EngineMediaPlayerTest` wholesale.
-- `:audio` applies its ExoPlayer audio attributes; `AndroidVideoPlayer` computes them and never
-  sets them.
-- `:video`'s iOS buffering observer guards on `keyPath == "playbackBufferEmpty"` while being
-  registered for `playbackLikelyToKeepUp`, and casts the change value straight to `Boolean`, so it
-  never fires. The observers here fix both — they stay module-local until `:video` is ported.
+| Mobile engines | `ExoAudioEngine`, `AvAudioEngine` | `ExoVideoEngine`, `AvVideoEngine` |
 
 ## Testing
 
-Two suites, 53 tests, both on `:audio:jvmTest` — no device, no simulator, no media:
+The shared backend suites run on each test target.
 
 | Suite | Covers |
 |---|---|
-| `AudioPlayerStateMachineTest` (24) | every status transition, plus the synchrony of `onEvent` |
-| `EngineMediaPlayerTest` (29) | the backend: load, auto-play, buffering, position sync, transport, failures, the error boundary and retry |
+| `AudioPlayerStateMachineTest` | every status transition, plus the synchrony of `onEvent` |
+| `EngineMediaPlayerTest` | the backend: load, auto-play, buffering, position sync, transport, failures, the error boundary and retry |
 
 `FakeMediaEngine` records what the player asked of it and exposes the `report…` calls as `emit…`, so
 a test plays the native player's part:

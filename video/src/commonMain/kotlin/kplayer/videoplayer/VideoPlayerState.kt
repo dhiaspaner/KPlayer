@@ -1,6 +1,7 @@
 package kplayer.videoplayer
 
 import kplayer.core.state.MediaSource
+import kplayer.core.state.PlaybackDetails
 import kplayer.core.state.PlaybackError
 import kplayer.core.state.PlaybackStatus
 import kplayer.core.state.PlayerState
@@ -23,6 +24,7 @@ data class VideoPlayerState(
     override val error: PlaybackError? = null,
     override val source: MediaSource? = null,
     val activeSubtitle: String? = null,
+    override val details: PlaybackDetails = PlaybackDetails(),
 ) : PlayerState<VideoPlayerState> {
 
     /**
@@ -42,7 +44,9 @@ data class VideoPlayerState(
         volume: Float,
         error: PlaybackError?,
         source: MediaSource?,
+        details: PlaybackDetails,
     ) = copy(
+        details = details,
         status = status,
         playWhenReady = playWhenReady,
         positionMs = positionMs,

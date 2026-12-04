@@ -29,7 +29,9 @@ internal data class InterruptionResponse(
     val resume: ResumePolicy,
 )
 
-internal fun InterruptionConfig.responseFor(cause: InterruptionCause): InterruptionResponse =
+internal fun InterruptionConfig.responseFor(
+    cause: InterruptionCause,
+): InterruptionResponse =
     when (cause) {
         InterruptionCause.AudioFocusLoss -> audioFocusPolicy.toResponse()
         InterruptionCause.AppBackgrounded -> backgroundPolicy.toResponse()

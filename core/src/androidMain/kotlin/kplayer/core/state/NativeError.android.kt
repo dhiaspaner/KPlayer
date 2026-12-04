@@ -24,7 +24,9 @@ actual class NativeError private constructor(
     internal val mimeType: String?,
 ) {
     /** What a call into ExoPlayer threw: a released player, a dead socket, an interrupt. */
-    actual constructor(cause: Throwable?) : this(cause, cause?.message, null, null, null)
+    actual constructor(
+        cause: Throwable?,
+    ) : this(cause = cause, message = cause?.message, errorCode = null, httpStatusCode = null, mimeType = null)
 
     companion object {
         /**
@@ -44,7 +46,7 @@ actual class NativeError private constructor(
             cause: Throwable? = null,
             httpStatusCode: Int? = null,
             mimeType: String? = null,
-        ): NativeError = NativeError(cause, message, errorCode, httpStatusCode, mimeType)
+        ): NativeError = NativeError(cause = cause, message = message, errorCode = errorCode, httpStatusCode = httpStatusCode, mimeType = mimeType)
     }
 }
 
@@ -57,7 +59,7 @@ actual class NativeError private constructor(
  */
 actual fun NativeError.toPlaybackError(): PlaybackError {
     val code = errorCode
-        ?: return cause?.jdkPlaybackError() ?: PlaybackError.Unknown(message)
+        ?: return cause?.jdkPlaybackError() ?: PlaybackError.Unknown(message = message)
 
     return when (code) {
         // Pulled out of the 2xxx I/O range: a 404, a missing file, a permission
@@ -68,22 +70,22 @@ actual fun NativeError.toPlaybackError(): PlaybackError {
         ERROR_CODE_IO_NO_PERMISSION,
         ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED,
         ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
-        -> PlaybackError.Source(message, cause, httpStatusCode)
+        -> PlaybackError.Source(message = message, cause = cause, httpStatusCode = httpStatusCode)
 
         // 2xxx I/O: DNS, timeouts, dropped connections, unreachable network.
-        in 2000..2999 -> PlaybackError.Network(cause, message, httpStatusCode)
+        in 2000..2999 -> PlaybackError.Network(cause = cause, message = message, httpStatusCode = httpStatusCode)
 
         // 3xxx parsing — a malformed container or manifest is a broken source.
-        in 3000..3999 -> PlaybackError.Source(message, cause, httpStatusCode)
+        in 3000..3999 -> PlaybackError.Source(message = message, cause = cause, httpStatusCode = httpStatusCode)
 
         // 4xxx decoding, 5xxx renderer init: the device cannot play these bytes.
-        in 4000..5999 -> PlaybackError.Decoder(message, cause, mimeType)
+        in 4000..5999 -> PlaybackError.Decoder(message = message, cause = cause, mimeType = mimeType)
 
         // 6xxx DRM. Not a decode problem and not worth a second attempt: an unusable
         // licence is unusable the next time too.
-        in 6000..6999 -> PlaybackError.Source(message, cause, httpStatusCode)
+        in 6000..6999 -> PlaybackError.Source(message = message, cause = cause, httpStatusCode = httpStatusCode)
 
-        else -> PlaybackError.Unknown(message, cause)
+        else -> PlaybackError.Unknown(message = message, cause = cause)
     }
 }
 

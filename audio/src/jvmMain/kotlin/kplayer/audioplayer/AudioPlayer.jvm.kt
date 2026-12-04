@@ -3,10 +3,8 @@ package kplayer.audioplayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kplayer.core.MediaPlayer
 import kplayer.core.audio.AudioSessionMode
 import kplayer.core.event.PlaybackEvent
@@ -33,12 +31,12 @@ actual fun AudioPlayer(
     if (DesktopAudioEngines.isAvailable) {
         MediaPlayer {
             player { DesktopAudioPlayer() }
-            interruptionConfig(interruptionConfig)
+            interruptionConfig(config = interruptionConfig)
             // Desktop has no session category to map the mode onto; carried for parity.
-            mode(audioSessionMode)
+            mode(mode = audioSessionMode)
         }
     } else {
-        UnavailableAudioPlayer(DesktopAudioEngines.unavailableReason)
+        UnavailableAudioPlayer(reason = DesktopAudioEngines.unavailableReason)
     }
 
 /**
@@ -49,7 +47,7 @@ actual fun AudioPlayer(
  * unless Compose installs one, and GStreamer is safe to drive from any thread.
  */
 class DesktopAudioPlayer(
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)),
+    scope: CoroutineScope = CoroutineScope(context = SupervisorJob() + Dispatchers.Default.limitedParallelism(parallelism = 1)),
 ) : EngineMediaPlayer<AudioPlayerState>(
     engine = DesktopAudioEngines.create(),
     initialState = AudioPlayerState(),
@@ -68,27 +66,39 @@ private class UnavailableAudioPlayer(
     private val reason: String,
 ) : MediaPlayer<MediaSource, AudioPlayerState> {
 
-    private val machine = PlaybackStateMachine(AudioPlayerState())
-    private val _events = MutableSharedFlow<PlaybackEvent>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+    private val machine = PlaybackStateMachine(initialState = AudioPlayerState())
+    private val _events = kplayer.core.player.PlaybackEventStream()
 
     override val state: StateFlow<AudioPlayerState> = machine.state
-    override val events: SharedFlow<PlaybackEvent> = _events.asSharedFlow()
+    override val events: SharedFlow<PlaybackEvent> = _events
 
-    override fun load(source: MediaSource) = reject()
+    override fun load(
+        source: MediaSource,
+    ) = reject()
     override fun play() = reject()
     override fun pause() = reject()
     override fun stop() = reject()
-    override fun release() = report(PlaybackEvent.ReleaseRequested)
-    override fun seekTo(positionMs: Long) = reject()
-    override fun setPlaybackSpeed(speed: Float) = reject()
-    override fun setVolume(volume: Float) = reject()
+    override fun release() = report(event = PlaybackEvent.ReleaseRequested)
+    override fun seekTo(
+        positionMs: Long,
+    ) = reject()
+    override fun setPlaybackSpeed(
+        speed: Float,
+    ) = reject()
+    override fun setVolume(
+        volume: Float,
+    ) = reject()
 
     private fun reject() {
-        report(PlaybackEvent.Failure(PlaybackError.Unknown(reason)))
+        report(event = PlaybackEvent.Failure(error = PlaybackError.Unknown(message = reason)))
     }
 
-    private fun report(event: PlaybackEvent) {
-        machine.onEvent(event)
-        _events.tryEmit(event)
+    @Synchronized
+    private fun report(
+        event: PlaybackEvent,
+    ) {
+        if (state.value.status == kplayer.core.state.PlaybackStatus.Released) return
+        machine.onEvent(event = event)
+        _events.publish(event = event)
     }
 }

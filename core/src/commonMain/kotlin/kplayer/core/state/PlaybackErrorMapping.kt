@@ -28,7 +28,9 @@ import kplayer.core.state.PlaybackError
  *
  * @see toPlaybackError
  */
-expect class NativeError(cause: Throwable?)
+expect class NativeError(
+    cause: Throwable?,
+)
 
 /**
  * Describe [this] in [kplayer.core.state.PlaybackError]'s terms.
@@ -54,4 +56,4 @@ expect fun NativeError.toPlaybackError(): PlaybackError
  * Not an `expect` of its own: it is [NativeError]'s common constructor and the one
  * mapper above, spelled as the extension the call sites already read best.
  */
-fun Throwable.toPlaybackError(): PlaybackError = NativeError(this).toPlaybackError()
+fun Throwable.toPlaybackError(): PlaybackError = NativeError(cause = this).toPlaybackError()

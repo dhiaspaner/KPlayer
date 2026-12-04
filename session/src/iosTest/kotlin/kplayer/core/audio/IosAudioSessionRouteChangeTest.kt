@@ -42,40 +42,52 @@ class IosAudioSessionRouteChangeTest {
      * assertions have to let the main run loop drain first — a Kotlin/Native
      * test blocks the very thread those blocks are queued on.
      */
-    private fun pumpMainQueue(seconds: Double = 0.25) {
-        NSRunLoop.mainRunLoop.runUntilDate(NSDate.dateWithTimeIntervalSinceNow(seconds))
+    private fun pumpMainQueue(
+        seconds: Double = 0.25,
+    ) {
+        NSRunLoop.mainRunLoop.runUntilDate(limitDate = NSDate.dateWithTimeIntervalSinceNow(secs = seconds))
     }
 
-    private fun postToSession(name: String?, key: String?, value: ULong) {
+    private fun postToSession(
+        name: String?,
+        key: String?,
+        value: ULong,
+    ) {
         NSNotificationCenter.defaultCenter.postNotificationName(
             aName = name!!,
             // Matched against the observer's registration, which uses the shared
             // instance — the same object the session under test holds.
             `object` = AVAudioSession.sharedInstance(),
-            userInfo = mapOf<Any?, Any?>(key to value.toLong()),
+            userInfo = mapOf<Any?, Any?>(pair = key to value.toLong()),
         )
     }
 
-    private fun postRouteChange(reason: AVAudioSessionRouteChangeReason) =
+    private fun postRouteChange(
+        reason: AVAudioSessionRouteChangeReason,
+    ) =
         postToSession(
-            AVAudioSessionRouteChangeNotification,
-            AVAudioSessionRouteChangeReasonKey,
-            reason,
+            name = AVAudioSessionRouteChangeNotification,
+            key = AVAudioSessionRouteChangeReasonKey,
+            value = reason,
         )
 
-    private fun postInterruption(type: AVAudioSessionInterruptionType) =
+    private fun postInterruption(
+        type: AVAudioSessionInterruptionType,
+    ) =
         postToSession(
-            AVAudioSessionInterruptionNotification,
-            AVAudioSessionInterruptionTypeKey,
-            type,
+            name = AVAudioSessionInterruptionNotification,
+            key = AVAudioSessionInterruptionTypeKey,
+            value = type,
         )
 
-    private fun withSession(body: (List<AudioInterruption>) -> Unit) {
+    private fun withSession(
+        body: (List<AudioInterruption>) -> Unit,
+    ) {
         val session = IosAudioSession()
         val received = mutableListOf<AudioInterruption>()
         // Unconfined so the collector is subscribed before the first post; a
         // SharedFlow with no subscriber drops what it is given.
-        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val scope = CoroutineScope(context = Dispatchers.Unconfined)
         scope.launch { session.interruptions.collect { received += it } }
         try {
             body(received)
@@ -87,10 +99,10 @@ class IosAudioSessionRouteChangeTest {
 
     @Test
     fun `an unavailable output device produces no audio session interruption`() = withSession { received ->
-        postRouteChange(AVAudioSessionRouteChangeReasonOldDeviceUnavailable)
+        postRouteChange(reason = AVAudioSessionRouteChangeReasonOldDeviceUnavailable)
         pumpMainQueue()
 
-        assertTrue(received.isEmpty(), "expected no interruption, got $received")
+        assertTrue(actual = received.isEmpty(), message = "expected no interruption, got $received")
     }
 
     @Test
@@ -98,23 +110,23 @@ class IosAudioSessionRouteChangeTest {
         // The control for the test above: same notification centre, same queue,
         // same pump. Without this, "nothing was received" would also pass on a
         // harness that delivers nothing at all.
-        postInterruption(AVAudioSessionInterruptionTypeBegan)
+        postInterruption(type = AVAudioSessionInterruptionTypeBegan)
         pumpMainQueue()
 
-        assertEquals(listOf(AudioInterruption.Began), received)
+        assertEquals(expected = listOf(element = AudioInterruption.Began), actual = received)
     }
 
     @Test
     fun `an unavailable output device does not disturb a session already interrupted`() = withSession { received ->
-        postInterruption(AVAudioSessionInterruptionTypeBegan)
+        postInterruption(type = AVAudioSessionInterruptionTypeBegan)
         pumpMainQueue()
-        assertEquals(listOf(AudioInterruption.Began), received)
+        assertEquals(expected = listOf(element = AudioInterruption.Began), actual = received)
 
-        postRouteChange(AVAudioSessionRouteChangeReasonOldDeviceUnavailable)
+        postRouteChange(reason = AVAudioSessionRouteChangeReasonOldDeviceUnavailable)
         pumpMainQueue()
 
         // Still one: unplugging headphones during a phone call must not stack a
         // second focus loss that the matching Ended could never clear.
-        assertEquals(listOf(AudioInterruption.Began), received)
+        assertEquals(expected = listOf(element = AudioInterruption.Began), actual = received)
     }
 }

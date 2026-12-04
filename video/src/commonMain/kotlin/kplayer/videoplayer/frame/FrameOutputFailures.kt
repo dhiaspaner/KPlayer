@@ -23,16 +23,19 @@ import kotlinx.coroutines.flow.asStateFlow
  *   is what desktop wants; iOS passes `NSLog` so the line lands in the device
  *   console with everything else.
  */
-internal class FrameOutputFailures(private val log: (String) -> Unit = { println(it) }) {
+internal class FrameOutputFailures(
+    private val log: (String) -> Unit = { println(message = it) },
+) {
 
-    private val state = MutableStateFlow<String?>(null)
+    private val state = MutableStateFlow<String?>(value = null)
 
     /** The first failure since the last [clear], or `null` while all is well. */
     val failure: StateFlow<String?> = state.asStateFlow()
 
-    fun report(reason: String) {
-        if (state.value != null) return
-        state.value = reason
+    fun report(
+        reason: String,
+    ) {
+        if (!state.compareAndSet(expect = null, update = reason)) return
         // Same `kplayer/frames` tag `:ui` logs the render half under, so one grep
         // finds the whole path — the decoder saying it produced nothing and the
         // renderer saying what it did with what it got.

@@ -23,7 +23,9 @@ internal class FakeMediaEngine(
     private val rejectSources: Set<MediaSource> = emptySet(),
 ) : MediaEngine {
 
-    private val reporter = MediaEventReporter()
+    private val rootReporter = MediaEventReporter()
+    var reporter = rootReporter
+        private set
     override val events: Flow<PlaybackEvent> = reporter.events
 
     /** Every call made on this engine, in order, as a readable name. */
@@ -66,7 +68,12 @@ internal class FakeMediaEngine(
     var throwableFor: (String) -> Throwable = { IllegalStateException("$it failed") }
 
     /** Records the attempt in [calls] first, so a failed call is still visible there. */
-    private fun failIfArmed(call: String) {
+    var onNativeCall: (String) -> Unit = {}
+
+    private fun failIfArmed(
+        call: String,
+    ) {
+        onNativeCall(call)
         if (call in throwingCalls) throw throwableFor(call)
     }
 
@@ -76,11 +83,17 @@ internal class FakeMediaEngine(
     // callbacks: same events, same route, chosen by the test instead of by
     // ExoPlayer or AVFoundation.
 
-    fun emitPlaying(isPlaying: Boolean) = reporter.reportPlaying(isPlaying)
+    fun emitPlaying(
+        isPlaying: Boolean,
+    ) = reporter.reportPlaying(isPlaying = isPlaying)
 
-    fun emitBuffering(isBuffering: Boolean) = reporter.reportBuffering(isBuffering)
+    fun emitBuffering(
+        isBuffering: Boolean,
+    ) = reporter.reportBuffering(isBuffering = isBuffering)
 
-    fun emitReady(durationMs: Long) = reporter.reportReady(durationMs)
+    fun emitReady(
+        durationMs: Long,
+    ) = reporter.reportReady(durationMs = durationMs)
 
     fun emitCompleted() = reporter.reportCompleted()
 
@@ -90,15 +103,23 @@ internal class FakeMediaEngine(
      * A real engine reaches this event through `reportError(NativeError)` instead —
      * the classification that produces is what the per-platform mapping tests cover.
      */
-    fun emitError(error: PlaybackError) = reporter.reportEngineFault(error)
+    fun emitError(
+        error: PlaybackError,
+    ) = reporter.reportEngineFault(error = error)
 
-    fun emitError(message: String) = reporter.reportEngineFault(message)
+    fun emitError(
+        message: String,
+    ) = reporter.reportEngineFault(message = message)
 
     // ── MediaEngine ───────────────────────────────────────────────────────────
 
-    override fun setSource(source: MediaSource): Boolean {
+    override fun setSource(
+        source: MediaSource,
+        generation: Long,
+    ): Boolean {
+        reporter = rootReporter.forGeneration(generation = generation)
         calls += "setSource($source)"
-        failIfArmed("setSource")
+        failIfArmed(call = "setSource")
         if (source in rejectSources) return false
         this.source = source
         return true
@@ -106,38 +127,56 @@ internal class FakeMediaEngine(
 
     override fun prepare() {
         calls += "prepare"
-        failIfArmed("prepare")
+        failIfArmed(call = "prepare")
         prepareCount++
     }
 
     override fun play() {
         calls += "play"
-        failIfArmed("play")
+        failIfArmed(call = "play")
         playCount++
     }
 
     override fun pause() {
         calls += "pause"
-        failIfArmed("pause")
+        failIfArmed(call = "pause")
         pauseCount++
     }
 
-    override fun seekTo(positionMs: Long) {
+    override fun seekTo(
+        positionMs: Long,
+    ) {
         calls += "seekTo($positionMs)"
-        failIfArmed("seekTo")
+        failIfArmed(call = "seekTo")
         lastSeekMs = positionMs
         this.positionMs = positionMs
     }
 
-    override fun setSpeed(speed: Float) {
+    var deferSeeks = false
+    val completions = mutableListOf<(Boolean) -> Unit>()
+    override fun seekTo(
+        positionMs: Long,
+        settled: (Boolean) -> Unit,
+    ): Boolean {
+        if (!deferSeeks) return super.seekTo(positionMs = positionMs, settled = settled)
+        calls += "seekTo($positionMs)"
+        completions += settled
+        return true
+    }
+
+    override fun setSpeed(
+        speed: Float,
+    ) {
         calls += "setSpeed($speed)"
-        failIfArmed("setSpeed")
+        failIfArmed(call = "setSpeed")
         this.speed = speed
     }
 
-    override fun setVolume(volume: Float) {
+    override fun setVolume(
+        volume: Float,
+    ) {
         calls += "setVolume($volume)"
-        failIfArmed("setVolume")
+        failIfArmed(call = "setVolume")
         this.volume = volume
     }
 
@@ -145,7 +184,7 @@ internal class FakeMediaEngine(
 
     override fun release() {
         calls += "release"
-        failIfArmed("release")
+        failIfArmed(call = "release")
         released = true
     }
 }

@@ -47,7 +47,7 @@ class DesktopBlurSupportTest {
      * to introduce intermediate greys, and there are none to begin with.
      */
     private fun checkerboard(): ImageBitmap {
-        val bytes = ByteArray(size * size * 4)
+        val bytes = ByteArray(size = size * size * 4)
         for (y in 0 until size) {
             for (x in 0 until size) {
                 val white = ((x / (size / 2)) + (y / (size / 2))) % 2 == 0
@@ -60,20 +60,22 @@ class DesktopBlurSupportTest {
             }
         }
         return Image.makeRaster(
-            imageInfo = ImageInfo(size, size, ColorType.BGRA_8888, ColorAlphaType.OPAQUE),
+            imageInfo = ImageInfo(width = size, height = size, colorType = ColorType.BGRA_8888, alphaType = ColorAlphaType.OPAQUE),
             bytes = bytes,
             rowBytes = size * 4,
         ).toComposeImageBitmap()
     }
 
-    private fun render(modifier: Modifier): ImageBitmap {
+    private fun render(
+        modifier: Modifier,
+    ): ImageBitmap {
         val source = checkerboard()
         val scene = ImageComposeScene(width = size, height = size) {
-            Box(Modifier.fillMaxSize().then(modifier)) {
+            Box(modifier = Modifier.fillMaxSize().then(other = modifier)) {
                 Image(
                     bitmap = source,
                     contentDescription = null,
-                    modifier = Modifier.size(size.dp),
+                    modifier = Modifier.size(size = size.dp),
                 )
             }
         }
@@ -90,8 +92,8 @@ class DesktopBlurSupportTest {
      */
     @Test
     fun `blur changes what is drawn on the desktop backend`() {
-        val plain = render(Modifier).toPixelMap()
-        val blurred = render(Modifier.blur(8.dp)).toPixelMap()
+        val plain = render(modifier = Modifier).toPixelMap()
+        val blurred = render(modifier = Modifier.blur(radius = 8.dp)).toPixelMap()
 
         var differing = 0
         var intermediate = 0
@@ -105,13 +107,13 @@ class DesktopBlurSupportTest {
         }
 
         assertTrue(
-            differing > 0,
-            "Modifier.blur produced a pixel-identical image — it is a no-op on this backend, " +
+            actual = differing > 0,
+            message = "Modifier.blur produced a pixel-identical image — it is a no-op on this backend, " +
                 "which would mean the desktop surface cannot be blurred either",
         )
         assertTrue(
-            intermediate > 0,
-            "blurring a black/white checkerboard produced no intermediate greys",
+            actual = intermediate > 0,
+            message = "blurring a black/white checkerboard produced no intermediate greys",
         )
     }
 }

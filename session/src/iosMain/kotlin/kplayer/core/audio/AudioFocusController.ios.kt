@@ -8,7 +8,6 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionOptionKey
@@ -23,7 +22,6 @@ import platform.Foundation.NSLog
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
 import platform.Foundation.NSOperationQueue
-import platform.UIKit.UIApplicationDidBecomeActiveNotification
 
 actual fun createAudioSession(): AudioSession = IosAudioSession()
 
@@ -47,24 +45,27 @@ internal class IosAudioSession : AudioSession {
 
     private val session = AVAudioSession.sharedInstance()
 
-    private val _interruptions = MutableSharedFlow<AudioInterruption>(extraBufferCapacity = 4)
-    override val interruptions: Flow<AudioInterruption> = _interruptions
+    private val _interruptions = InterruptionInbox()
+    override val interruptions: Flow<AudioInterruption> = _interruptions.events
 
     private var lastRequestedConfig: AudioSessionConfig? = null
 
-    /**
-     * True between an interruption `Began` and its `Ended`.
-     *
-     * The only reason the foreground observer is allowed to synthesise an
-     * `Ended`: it proves there is an interruption outstanding that iOS owes us
-     * an end for. Mutated only from the main queue, where both observers run.
-     */
-    private var interrupted = false
+    override val allowsManualReacquisition get() = true
+
+    // AVAudioSession is process-wide. Managed players acquire on the main thread.
+    private companion object {
+        val owners = linkedSetOf<IosAudioSession>()
+    }
 
     @OptIn(BetaInteropApi::class)
-    override fun acquire(config: AudioSessionConfig): Boolean {
+    override fun acquire(
+        config: AudioSessionConfig,
+    ): Boolean {
         lastRequestedConfig = config
-        return applyAndActivate(config)
+        if (!applyAndActivate(config = config)) return false
+        owners.remove(element = this)
+        owners.add(element = this)
+        return true
     }
 
     /**
@@ -76,11 +77,17 @@ internal class IosAudioSession : AudioSession {
      * foregrounding look like an interruption ending.
      */
     override fun reacquire(): Boolean =
-        lastRequestedConfig?.let { applyAndActivate(it) } ?: false
+        lastRequestedConfig?.let(block = ::acquire) ?: false
 
     @OptIn(BetaInteropApi::class)
     override fun release() {
-        interrupted = false
+        val wasCurrent = owners.lastOrNull() === this
+        if (!owners.remove(element = this) || !wasCurrent) return
+        val remaining = owners.lastOrNull()
+        if (remaining != null) {
+            remaining.reacquire()
+            return
+        }
         memScoped {
             val error = alloc<ObjCObjectVar<NSError?>>()
             val deactivated = session.setActive(
@@ -89,13 +96,15 @@ internal class IosAudioSession : AudioSession {
                 error = error.ptr,
             )
             if (!deactivated) {
-                NSLog("IosAudioSession: failed to deactivate session: ${error.value}")
+                NSLog(format = "IosAudioSession: failed to deactivate session: ${error.value}")
             }
         }
     }
 
     @OptIn(BetaInteropApi::class)
-    private fun applyAndActivate(config: AudioSessionConfig): Boolean = memScoped {
+    private fun applyAndActivate(
+        config: AudioSessionConfig,
+    ): Boolean = memScoped {
         val settings = config.toAvSettings()
 
         val categoryError = alloc<ObjCObjectVar<NSError?>>()
@@ -106,14 +115,14 @@ internal class IosAudioSession : AudioSession {
             error = categoryError.ptr,
         )
         if (!categoryApplied) {
-            NSLog("IosAudioSession: failed to set category: ${categoryError.value}")
+            NSLog(format = "IosAudioSession: failed to set category: ${categoryError.value}")
             return@memScoped false
         }
 
         val activeError = alloc<ObjCObjectVar<NSError?>>()
-        val activated = session.setActive(true, activeError.ptr)
+        val activated = session.setActive(active = true, error = activeError.ptr)
         if (!activated) {
-            NSLog("IosAudioSession: failed to activate session: ${activeError.value}")
+            NSLog(format = "IosAudioSession: failed to activate session: ${activeError.value}")
         }
         activated
     }
@@ -129,12 +138,10 @@ internal class IosAudioSession : AudioSession {
 
         when (type) {
             AVAudioSessionInterruptionTypeBegan -> {
-                interrupted = true
-                _interruptions.tryEmit(AudioInterruption.Began)
+                _interruptions.report(event = AudioInterruption.Began)
             }
 
             AVAudioSessionInterruptionTypeEnded -> {
-                interrupted = false
 
                 // The OS tells us whether resuming is appropriate via the
                 // .shouldResume option; absent means another app took over, so
@@ -144,21 +151,7 @@ internal class IosAudioSession : AudioSession {
                     ?.unsignedLongValue ?: 0uL
                 val shouldResume = options and AVAudioSessionInterruptionOptionShouldResume != 0uL
 
-                // Reactivate regardless of shouldResume: getting the session
-                // usable again is recovery, not resumption, and a session left
-                // inactive would fail the *next* deliberate play() too.
-                val reactivated = reacquire()
-
-                // Emitted unconditionally, even when reactivation fails. The
-                // Ended is what clears AudioFocusLoss from the handler's active
-                // set; withholding it on a failed reactivation left the cause
-                // active with nothing able to end it, so every later auto-resume
-                // was blocked for the life of the player. A failure is reported
-                // as "the system does not allow resuming", which is exactly what
-                // it means and which the handler already knows how to obey.
-                _interruptions.tryEmit(
-                    AudioInterruption.Ended(systemAllowsResume = shouldResume && reactivated)
-                )
+                _interruptions.report(event = AudioInterruption.Ended(systemAllowsResume = shouldResume && this in owners))
             }
         }
     }
@@ -175,34 +168,9 @@ internal class IosAudioSession : AudioSession {
     // for good — blocking every later auto-resume. This session reports what the
     // *session* knows: interruptions, and nothing else.
 
-    /**
-     * Siri (and some other brief system interruptions) can leave the session
-     * deactivated without ever posting an `Ended`. Foregrounding is a reliable
-     * point to notice and recover.
-     *
-     * Gated on [interrupted], which is the concrete reason the user asked for:
-     * we saw a `Began`, no `Ended` ever arrived, so there is a real outstanding
-     * interruption that this closes. Foregrounding on its own is *not* an
-     * interruption ending — the app being brought forward says nothing about the
-     * phone call that may still be in progress — and this used to emit
-     * `Ended(systemAllowsResume = true)` for every activation regardless. That
-     * cleared `AudioFocusLoss` from the handler's active set on return from
-     * background, so a player paused by a call could resume straight over the
-     * top of it while the call was still running.
-     */
-    private val appActiveObserver = NSNotificationCenter.defaultCenter.addObserverForName(
-        name = UIApplicationDidBecomeActiveNotification,
-        `object` = null,
-        queue = NSOperationQueue.mainQueue,
-    ) { _ ->
-        if (interrupted && reacquire()) {
-            interrupted = false
-            _interruptions.tryEmit(AudioInterruption.Ended(systemAllowsResume = true))
-        }
-    }
-
-    fun dispose() {
-        NSNotificationCenter.defaultCenter.removeObserver(interruptionObserver)
-        NSNotificationCenter.defaultCenter.removeObserver(appActiveObserver)
+    override fun dispose() {
+        release()
+        _interruptions.close()
+        NSNotificationCenter.defaultCenter.removeObserver(observer = interruptionObserver)
     }
 }

@@ -94,12 +94,14 @@ import platform.posix.memcpy
  * target would not.
  */
 @OptIn(ExperimentalForeignApi::class)
-internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
+internal class AvVideoFrameOutput(
+    private val player: AVPlayer,
+) : PixelSource {
 
     private val frames = FrameBuffer()
 
     /** The shared policy for *when* to copy; see [FramePump]. */
-    private val pump = FramePump(frames, this)
+    private val pump = FramePump(frames = frames, source = this)
 
     private var output: AVPlayerItemVideoOutput? = null
 
@@ -113,7 +115,7 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
      * from any thread, and an 8 MB copy per frame on the main thread would show up
      * as dropped frames in the Compose scene rather than in the video.
      */
-    private val scope = CoroutineScope(Dispatchers.Default)
+    private val scope = CoroutineScope(context = Dispatchers.Default)
 
     var isEnabled: Boolean = false
         private set
@@ -134,11 +136,13 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
      * `NSLog` rather than the default `println`, so the line lands in the device
      * console alongside everything else the app logs.
      */
-    private val failures = FrameOutputFailures { line -> NSLog("%@", line) }
+    private val failures = FrameOutputFailures { line -> NSLog(format = "%@", line) }
 
     val failure: StateFlow<String?> get() = failures.failure
 
-    private fun report(reason: String) = failures.report(reason)
+    private fun report(
+        reason: String,
+    ) = failures.report(reason = reason)
 
     /**
      * Built lazily, and only if a buffer ever needs converting — a
@@ -149,7 +153,9 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
 
     fun latestFrame(): VideoFrame? = frames.latest()
 
-    fun setEnabled(enabled: Boolean) {
+    fun setEnabled(
+        enabled: Boolean,
+    ) {
         if (enabled == isEnabled) return
         isEnabled = enabled
         if (enabled) start() else stop()
@@ -190,8 +196,8 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
         pumpJob?.cancel()
         pumpJob = scope.launch {
             while (isActive) {
-                runCatching { pump.tick() }.onFailure { report("pump: ${it.message}") }
-                delay(PUMP_INTERVAL_MS)
+                runCatching { pump.tick() }.onFailure { report(reason = "pump: ${it.message}") }
+                delay(timeMillis = PUMP_INTERVAL_MS)
             }
         }
     }
@@ -210,7 +216,7 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
     private fun attach() {
         val item = player.currentItem ?: run {
             NSLog(
-                "VIDEO DEBUG: attach skipped — " +
+                format = "VIDEO DEBUG: attach skipped — " +
                         "player.currentItem == null"
             )
             detach()
@@ -218,11 +224,11 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
         }
 
         NSLog(
-            "VIDEO DEBUG: attaching to item " +
+            format = "VIDEO DEBUG: attaching to item " +
                     "status=${item.status} " +
-                    "duration=${CMTimeGetSeconds(item.duration)} " +
+                    "duration=${CMTimeGetSeconds(time = item.duration)} " +
                     "tracks=${item.tracks.size} " +
-                    "playerTime=${CMTimeGetSeconds(player.currentTime())} " +
+                    "playerTime=${CMTimeGetSeconds(time = player.currentTime())} " +
                     "rate=${player.rate}"
         )
 
@@ -233,29 +239,29 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
         detach()
 
         val formatKey = kCVPixelBufferPixelFormatTypeKey
-            ?.let(::cfStringToKotlin)
+            ?.let(block = ::cfStringToKotlin)
             ?: run {
-                report("could not read kCVPixelBufferPixelFormatTypeKey")
+                report(reason = "could not read kCVPixelBufferPixelFormatTypeKey")
                 return
             }
 
         val created = AVPlayerItemVideoOutput(
             pixelBufferAttributes = mapOf<Any?, Any?>(
-                formatKey to kCVPixelFormatType_32BGRA.toInt(),
+                pair = formatKey to kCVPixelFormatType_32BGRA.toInt(),
             ),
         )
 
-        item.addOutput(created)
+        item.addOutput(output = created)
 
         output = created
         attachedItem = item
 
-        NSLog("VIDEO DEBUG: video output attached")
+        NSLog(format = "VIDEO DEBUG: video output attached")
     }
 
     private fun detach() {
         val currentOutput = output ?: return
-        attachedItem?.removeOutput(currentOutput)
+        attachedItem?.removeOutput(output = currentOutput)
         output = null
         attachedItem = null
     }
@@ -274,10 +280,12 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
 
     override fun hasNewFrame(): Boolean {
         val currentOutput = output ?: return false
-        return currentOutput.hasNewPixelBufferForItemTime(player.currentTime())
+        return currentOutput.hasNewPixelBufferForItemTime(itemTime = player.currentTime())
     }
 
-    override fun publishCurrentFrame(into: FrameBuffer): Boolean {
+    override fun publishCurrentFrame(
+        into: FrameBuffer,
+    ): Boolean {
         val currentOutput = output ?: return false
         val itemTime: CValue<CMTime> = player.currentTime()
 
@@ -285,37 +293,37 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
         // deliberately bypasses it for the first frame and after a seek. Copying
         // unconditionally here is what lets a paused player draw at all.
 
-        NSLog("hasNewPixelBufferForItemTime ${currentOutput.hasNewPixelBufferForItemTime(itemTime)}")
-        val pixelBuffer = currentOutput.copyPixelBufferForItemTime(itemTime, null)
+        NSLog(format = "hasNewPixelBufferForItemTime ${currentOutput.hasNewPixelBufferForItemTime(itemTime = itemTime)}")
+        val pixelBuffer = currentOutput.copyPixelBufferForItemTime(itemTime = itemTime, itemTimeForDisplay = null)
             if (pixelBuffer == null) {
-            NSLog("publishCurrentFrame: null buffer at t=${CMTimeGetSeconds(itemTime)}")
+            NSLog(format = "publishCurrentFrame: null buffer at t=${CMTimeGetSeconds(time = itemTime)}")
             return false
         }
         try {
-            val width = CVPixelBufferGetWidth(pixelBuffer).toInt()
-            val height = CVPixelBufferGetHeight(pixelBuffer).toInt()
-            val rowBytes = CVPixelBufferGetBytesPerRow(pixelBuffer).toInt()
+            val width = CVPixelBufferGetWidth(pixelBuffer = pixelBuffer).toInt()
+            val height = CVPixelBufferGetHeight(pixelBuffer = pixelBuffer).toInt()
+            val rowBytes = CVPixelBufferGetBytesPerRow(pixelBuffer = pixelBuffer).toInt()
 
             // Read-only so the decoder is not forced to move the buffer out of
             // whatever memory the hardware gave it. Unbalancing the lock wedges the
             // buffer for every later reader, hence the `finally`.
-            if (CVPixelBufferLockBaseAddress(pixelBuffer, LOCK_READ_ONLY) != 0) {
-                report("CVPixelBufferLockBaseAddress failed")
+            if (CVPixelBufferLockBaseAddress(pixelBuffer = pixelBuffer, lockFlags = LOCK_READ_ONLY) != 0) {
+                report(reason = "CVPixelBufferLockBaseAddress failed")
                 return false
             }
             try {
-                val base = CVPixelBufferGetBaseAddress(pixelBuffer)
+                val base = CVPixelBufferGetBaseAddress(pixelBuffer = pixelBuffer)
                 if (base != null) {
                     // Fast path: the buffer is already packed BGRA, so this is a
                     // straight copy with no conversion at all. Written into the
                     // buffer the pump handed us, not our own field — the pump owns
                     // which buffer a frame goes to.
-                    into.publish(width, height, rowBytes) { destination ->
+                    into.publish(width = width, height = height, rowBytes = rowBytes) { destination ->
                         // One bulk copy while the lock is held, and nothing else in
                         // here — anything slower would be blocking the decoder from
                         // reusing the buffer.
                         destination.usePinned { pinned ->
-                            memcpy(pinned.addressOf(0), base, destination.size.toULong())
+                            memcpy(__dst = pinned.addressOf(index = 0), __src = base, __n = destination.size.toULong())
                         }
                     }
                 } else {
@@ -330,16 +338,16 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
                     // It costs a conversion per frame, so it stays the fallback —
                     // but it means a frame is drawn either way, instead of the
                     // surface going black on a format we did not predict.
-                    if (!renderThroughCoreImage(pixelBuffer, width, height, into)) return false
+                    if (!renderThroughCoreImage(pixelBuffer = pixelBuffer, width = width, height = height, into = into)) return false
                 }
             } finally {
-                CVPixelBufferUnlockBaseAddress(pixelBuffer, LOCK_READ_ONLY)
+                CVPixelBufferUnlockBaseAddress(pixelBuffer = pixelBuffer, unlockFlags = LOCK_READ_ONLY)
             }
             return true
         } finally {
             // "copy" in the selector name means we own it. Without this the decoder
             // leaks a whole frame every tick.
-            CVPixelBufferRelease(pixelBuffer)
+            CVPixelBufferRelease(texture = pixelBuffer)
         }
     }
 
@@ -361,19 +369,19 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
     ): Boolean {
         if (width <= 0 || height <= 0) return false
         val context = ciContext ?: CIContext().also { ciContext = it }
-        val image = CIImage.imageWithCVPixelBuffer(pixelBuffer) ?: run {
-            report("CIImage could not wrap the pixel buffer")
+        val image = CIImage.imageWithCVPixelBuffer(pixelBuffer = pixelBuffer) ?: run {
+            report(reason = "CIImage could not wrap the pixel buffer")
             return false
         }
 
         val rowBytes = width * 4
-        into.publish(width, height, rowBytes) { destination ->
+        into.publish(width = width, height = height, rowBytes = rowBytes) { destination ->
             destination.usePinned { pinned ->
                 context.render(
                     image = image,
-                    toBitmap = pinned.addressOf(0),
+                    toBitmap = pinned.addressOf(index = 0),
                     rowBytes = rowBytes.toLong(),
-                    bounds = CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()),
+                    bounds = CGRectMake(x = 0.0, y = 0.0, width = width.toDouble(), height = height.toDouble()),
                     format = kCIFormatBGRA8,
                     colorSpace = null,
                 )
@@ -389,15 +397,17 @@ internal class AvVideoFrameOutput(private val player: AVPlayer) : PixelSource {
      * CoreVideo exports, but it is documented as allowed to fail for any string,
      * so the copying path is not optional.
      */
-    private fun cfStringToKotlin(cfString: CFStringRef): String? = memScoped {
-        CFStringGetCStringPtr(cfString, kCFStringEncodingUTF8)?.toKString()?.let { return@memScoped it }
+    private fun cfStringToKotlin(
+        cfString: CFStringRef,
+    ): String? = memScoped {
+        CFStringGetCStringPtr(theString = cfString, encoding = kCFStringEncodingUTF8)?.toKString()?.let { return@memScoped it }
 
         val maxSize = CFStringGetMaximumSizeForEncoding(
-            CFStringGetLength(cfString),
-            kCFStringEncodingUTF8,
+            length = CFStringGetLength(theString = cfString),
+            encoding = kCFStringEncodingUTF8,
         ) + 1
-        val buffer = allocArray<ByteVar>(maxSize)
-        if (CFStringGetCString(cfString, buffer, maxSize, kCFStringEncodingUTF8)) {
+        val buffer = allocArray<ByteVar>(length = maxSize)
+        if (CFStringGetCString(theString = cfString, buffer = buffer, bufferSize = maxSize, encoding = kCFStringEncodingUTF8)) {
             buffer.toKString()
         } else {
             null

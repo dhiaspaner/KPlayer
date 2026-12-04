@@ -40,51 +40,51 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class KMediaManagerEventPassthroughTest {
 
-    private val source = MediaSource.Url("a.mp3")
+    private val source = MediaSource.Url(value = "a.mp3")
 
     @Test
     fun `every fact the engine reports reaches the manager`() = runTest {
         withHarness { h ->
             // Loading first, so the engine reports into a player that is actually
             // waiting for it — the order a real backend produces.
-            h.manager.load(source)
-            assertEquals(listOf(PlaybackEvent.LoadRequested(source)), h.drain())
+            h.manager.load(source = source)
+            assertEquals(expected = listOf(element = PlaybackEvent.LoadRequested(source = source)), actual = h.drain())
 
             // Ready clears the buffering that LoadRequested started, so two events
             // land for one engine report.
-            h.engine.emitReady(60_000L)
+            h.engine.emitReady(durationMs = 60_000L)
             assertEquals(
-                listOf(PlaybackEvent.BufferingEnded, PlaybackEvent.Ready(60_000L)),
-                h.drain(),
+                expected = listOf(PlaybackEvent.BufferingEnded, PlaybackEvent.Ready(durationMs = 60_000L)),
+                actual = h.drain(),
             )
 
             // PlaybackStarted also starts the position loop, whose first tick is
             // immediate — a player-originated event riding on an engine fact.
-            h.engine.emitPlaying(true)
+            h.engine.emitPlaying(isPlaying = true)
             assertEquals(
-                listOf(PlaybackEvent.PlaybackStarted, PlaybackEvent.PositionSynced(0L)),
-                h.drain(),
+                expected = listOf(PlaybackEvent.PlaybackStarted, PlaybackEvent.PositionSynced(positionMs = 0L)),
+                actual = h.drain(),
             )
 
-            h.engine.emitBuffering(true)
-            assertEquals(listOf(PlaybackEvent.BufferingStarted), h.drain())
+            h.engine.emitBuffering(isBuffering = true)
+            assertEquals(expected = listOf(element = PlaybackEvent.BufferingStarted), actual = h.drain())
 
-            h.engine.emitBuffering(false)
-            assertEquals(listOf(PlaybackEvent.BufferingEnded), h.drain())
+            h.engine.emitBuffering(isBuffering = false)
+            assertEquals(expected = listOf(element = PlaybackEvent.BufferingEnded), actual = h.drain())
 
-            h.engine.emitPlaying(false)
-            assertEquals(listOf(PlaybackEvent.PlaybackPaused), h.drain())
+            h.engine.emitPlaying(isPlaying = false)
+            assertEquals(expected = listOf(element = PlaybackEvent.PlaybackPaused), actual = h.drain())
 
             h.engine.emitCompleted()
             assertTrue(
-                PlaybackEvent.PlaybackCompleted in h.drain(),
-                "the engine's completion did not reach the manager",
+                actual = PlaybackEvent.PlaybackCompleted in h.drain(),
+                message = "the engine's completion did not reach the manager",
             )
 
-            h.engine.emitError(PlaybackError.Unknown("boom"))
+            h.engine.emitError(error = PlaybackError.Unknown(message = "boom"))
             assertTrue(
-                h.drain().any { it is PlaybackEvent.Failure },
-                "the engine's failure did not reach the manager",
+                actual = h.drain().any { it is PlaybackEvent.Failure },
+                message = "the engine's failure did not reach the manager",
             )
         }
     }
@@ -97,29 +97,29 @@ class KMediaManagerEventPassthroughTest {
     @Test
     fun `a medium-specific engine event reaches the manager unchanged`() = runTest {
         withHarness { h ->
-            h.engine.emitCustom(PlaybackEvent.SubtitleCueChanged("hello"))
-            assertEquals(listOf(PlaybackEvent.SubtitleCueChanged("hello")), h.drain())
+            h.engine.emitCustom(event = PlaybackEvent.SubtitleCueChanged(text = "hello"))
+            assertEquals(expected = listOf(element = PlaybackEvent.SubtitleCueChanged(text = "hello")), actual = h.drain())
         }
     }
 
     @Test
     fun `events the player raises itself reach the manager`() = runTest {
         withHarness { h ->
-            h.manager.load(source)
-            assertEquals(listOf(PlaybackEvent.LoadRequested(source)), h.drain())
+            h.manager.load(source = source)
+            assertEquals(expected = listOf(element = PlaybackEvent.LoadRequested(source = source)), actual = h.drain())
 
-            h.manager.seekTo(1_234L)
-            assertEquals(listOf(PlaybackEvent.PositionSynced(1_234L)), h.drain())
+            h.manager.seekTo(positionMs = 1_234L)
+            assertEquals(expected = listOf(PlaybackEvent.SeekToStarted(positionMs = 1_234L), PlaybackEvent.PositionSynced(positionMs = 1_234L)), actual = h.drain())
 
-            h.manager.setPlaybackSpeed(2f)
-            assertEquals(listOf(PlaybackEvent.SpeedChanged(2f)), h.drain())
+            h.manager.setPlaybackSpeed(speed = 2f)
+            assertEquals(expected = listOf(element = PlaybackEvent.SpeedChanged(speed = 2f)), actual = h.drain())
 
             // Clamped by the player on the way through, and reported as clamped.
-            h.manager.setVolume(1.5f)
-            assertEquals(listOf(PlaybackEvent.VolumeChanged(1f)), h.drain())
+            h.manager.setVolume(volume = 1.5f)
+            assertEquals(expected = listOf(element = PlaybackEvent.VolumeChanged(volume = 1f)), actual = h.drain())
 
             h.manager.stop()
-            assertEquals(listOf(PlaybackEvent.StopRequested), h.drain())
+            assertEquals(expected = listOf(element = PlaybackEvent.StopRequested), actual = h.drain())
         }
     }
 
@@ -134,31 +134,33 @@ class KMediaManagerEventPassthroughTest {
     @Test
     fun `all three sources arrive on the one stream`() = runTest {
         withHarness { h ->
-            h.manager.load(source)                              // player
-            h.engine.emitReady(1_000L)                          // engine
+            h.manager.load(source = source)                              // player
+            runCurrent() // the fake must receive the source before its callbacks exist
+            h.engine.emitReady(durationMs = 1_000L)                          // engine
             h.session.grantOwnership = false
             h.manager.play()                                    // manager
 
             val seen = h.drain()
-            val denial = PlaybackEvent.Failure(PlaybackError.AudioSessionDenied)
+            val denial = PlaybackEvent.Failure(error = PlaybackError.AudioSessionDenied)
 
             assertEquals(
-                setOf(
-                    PlaybackEvent.LoadRequested(source),
+                expected = setOf(
+                    PlaybackEvent.LoadRequested(source = source),
                     PlaybackEvent.BufferingEnded,
-                    PlaybackEvent.Ready(1_000L),
+                    PlaybackEvent.Ready(durationMs = 1_000L),
+                    PlaybackEvent.SuppressionChanged(suppressed = true),
                     denial,
                 ),
-                seen.toSet(),
+                actual = seen.toSet(),
             )
             assertEquals(
-                listOf(
-                    PlaybackEvent.LoadRequested(source),
+                expected = listOf(
+                    PlaybackEvent.LoadRequested(source = source),
                     PlaybackEvent.BufferingEnded,
-                    PlaybackEvent.Ready(1_000L),
+                    PlaybackEvent.Ready(durationMs = 1_000L),
                 ),
-                seen.filterNot { it == denial },
-                "the player's own events arrived out of order",
+                actual = seen.filterNot { it == denial || it is PlaybackEvent.SuppressionChanged },
+                message = "the player's own events arrived out of order",
             )
         }
     }
@@ -174,16 +176,17 @@ class KMediaManagerEventPassthroughTest {
     @Test
     fun `a repeated buffering report is collapsed before the manager sees it`() = runTest {
         withHarness { h ->
-            h.manager.load(source)
-            h.engine.emitReady(60_000L)
-            h.engine.emitPlaying(true)
+            h.manager.load(source = source)
+            runCurrent()
+            h.engine.emitReady(durationMs = 60_000L)
+            h.engine.emitPlaying(isPlaying = true)
             h.drain()
 
-            h.engine.emitBuffering(true)
-            assertEquals(listOf(PlaybackEvent.BufferingStarted), h.drain())
+            h.engine.emitBuffering(isBuffering = true)
+            assertEquals(expected = listOf(element = PlaybackEvent.BufferingStarted), actual = h.drain())
 
-            h.engine.emitBuffering(true)
-            assertEquals(emptyList(), h.drain(), "a repeated stall should collapse")
+            h.engine.emitBuffering(isBuffering = true)
+            assertEquals(expected = emptyList(), actual = h.drain(), message = "a repeated stall should collapse")
         }
     }
 
@@ -202,12 +205,12 @@ class KMediaManagerEventPassthroughTest {
         withHarness { h ->
             val burst = 1_000
 
-            repeat(burst) { h.engine.emitCustom(PlaybackEvent.SubtitleCueChanged("cue $it")) }
+            repeat(times = burst) { h.engine.emitCustom(event = PlaybackEvent.SubtitleCueChanged(text = "cue $it")) }
             val seen = h.drain()
 
-            assertEquals(burst, seen.size, "events were dropped between engine and manager")
-            assertEquals(PlaybackEvent.SubtitleCueChanged("cue 0"), seen.first())
-            assertEquals(PlaybackEvent.SubtitleCueChanged("cue ${burst - 1}"), seen.last())
+            assertEquals(expected = burst, actual = seen.size, message = "events were dropped between engine and manager")
+            assertEquals(expected = PlaybackEvent.SubtitleCueChanged(text = "cue 0"), actual = seen.first())
+            assertEquals(expected = PlaybackEvent.SubtitleCueChanged(text = "cue ${burst - 1}"), actual = seen.last())
         }
     }
 
@@ -218,33 +221,77 @@ class KMediaManagerEventPassthroughTest {
             val burst = 500
             h.session.grantOwnership = false
 
-            repeat(burst) { h.manager.play() }
+            repeat(times = burst) { h.manager.play() }
             val seen = h.drain()
 
             assertEquals(
-                List(burst) { PlaybackEvent.Failure(PlaybackError.AudioSessionDenied) },
-                seen,
+                expected = List(size = burst) { PlaybackEvent.Failure(error = PlaybackError.AudioSessionDenied) },
+                actual = seen,
             )
         }
     }
 
-    /**
-     * Known gap, pinned so a fix is noticed here.
-     *
-     * `release()` cancels the manager's scope, and that scope is what runs the
-     * merge — so the stream is already dead by the time the player gets round to
-     * reporting `ReleaseRequested`. The action itself is not lost (the engine is
-     * released); only the report of it is. A caller waiting on `events` for
-     * confirmation of teardown waits forever.
-     */
     @Test
-    fun `ReleaseRequested does not reach the manager because release kills the stream`() =
-        runTest {
+    fun interruptionChainRespectsExplicitPauseDuringPreparation() = runTest {
+        withHarness { h ->
+            h.manager.load(source = source)
+            h.manager.playbackInterruptionHandler.onEvent(
+                event = kplayer.interruption.InterruptionEvent.Began(cause = kplayer.interruption.InterruptionCause.AudioFocusLoss))
+            h.drain()
+            h.engine.emitReady(durationMs = 300)
+            h.drain()
+            assertTrue(actual = h.manager.state.value.details.suppressed)
+            assertTrue(actual = h.manager.state.value.playWhenReady)
+            h.manager.player.pause() // the installed policy also covers access through the backend
+            h.manager.playbackInterruptionHandler.onEvent(
+                event = kplayer.interruption.InterruptionEvent.Ended(cause = kplayer.interruption.InterruptionCause.AudioFocusLoss))
+            h.drain()
+            assertEquals(expected = false, actual = h.manager.state.value.playWhenReady)
+            assertEquals(expected = false, actual = h.manager.state.value.details.suppressed)
+            assertTrue(actual = "play" !in h.engine.calls)
+        }
+    }
+
+    @Test
+    fun deniedPlayDuringPreparationPreventsLaterAutoplay() = runTest {
+        withHarness { h ->
+            h.manager.load(source = source)
+            h.drain()
+            h.session.grantOwnership = false
+            h.manager.play()
+            h.drain()
+            h.engine.emitReady(durationMs = 500)
+            h.drain()
+            assertTrue(actual = h.manager.state.value.details.suppressed)
+            assertTrue(actual = "play" !in h.engine.calls)
+            h.session.grantOwnership = true
+            h.manager.play()
+            h.drain()
+            assertEquals(expected = 1, actual = h.engine.calls.count { it == "play" })
+            assertEquals(expected = false, actual = h.manager.state.value.details.suppressed)
+        }
+    }
+
+    @Test
+    fun manualVolumeWhileDuckedBecomesTheRestoredVolume() = runTest {
+        withHarness { h ->
+            h.manager.playbackInterruptionHandler.onEvent(event = kplayer.interruption.InterruptionEvent.DuckBegan)
+            h.manager.setVolume(volume = 0.6f)
+            h.drain()
+            assertEquals(expected = 0.2f, actual = h.manager.state.value.volume)
+            h.manager.playbackInterruptionHandler.onEvent(event = kplayer.interruption.InterruptionEvent.DuckEnded)
+            h.drain()
+            assertEquals(expected = 0.6f, actual = h.manager.state.value.volume)
+        }
+    }
+
+    @Test
+    fun terminalEventReachesManagerAfterNativeCleanup() = runTest {
             withHarness { h ->
                 h.manager.release()
 
-                assertEquals(emptyList(), h.drain())
-                assertTrue("release" in h.engine.calls, "the engine was never released")
+                assertEquals(expected = listOf(element = PlaybackEvent.ReleaseRequested), actual = h.drain())
+                assertTrue(actual = "release" in h.engine.calls, message = "the engine was never released")
             }
         }
 }
@@ -286,22 +333,24 @@ private class Harness(
  * advancing virtual time against an infinite `delay` — a hang instead of a failure.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-private inline fun TestScope.withHarness(body: (Harness) -> Unit) {
+private inline fun TestScope.withHarness(
+    body: (Harness) -> Unit,
+) {
     val engine = FakeMediaEngine()
     val session = FakeAudioSession()
-    val playerScope = CoroutineScope(backgroundScope.coroutineContext + Job())
-    val player = EngineMediaPlayer(engine, FakePlaybackState(), playerScope)
+    val playerScope = CoroutineScope(context = backgroundScope.coroutineContext + Job())
+    val player = EngineMediaPlayer(engine = engine, initialState = FakePlaybackState(), scope = playerScope)
     val manager = KMediaManager(
         player = player,
         playbackInterruptionHandler = DefaultPlaybackInterruptionHandler(
-            config = MutableStateFlow(InterruptionConfig.MediaPlayerDefault),
+            config = MutableStateFlow(value = InterruptionConfig.MediaPlayerDefault),
             player = player,
             audioSession = session,
         ),
         observers = emptyList(),
         audioSessionCoordinator = AudioSessionCoordinator(
             session = session,
-            config = MutableStateFlow(AudioSessionConfig(mode = AudioSessionMode.Music)),
+            config = MutableStateFlow(value = AudioSessionConfig(mode = AudioSessionMode.Music)),
         ),
         scope = backgroundScope,
     )
@@ -314,7 +363,7 @@ private inline fun TestScope.withHarness(body: (Harness) -> Unit) {
     try {
         // runCurrent, not advanceUntilIdle: as of coroutines 1.11 the latter does
         // not drive backgroundScope work, and every collector here lives there.
-        body(Harness(engine, manager, session, seen) { runCurrent() })
+        body(Harness(engine = engine, manager = manager, session = session, seen = seen) { runCurrent() })
     } finally {
         playerScope.cancel()
     }

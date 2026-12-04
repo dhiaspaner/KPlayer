@@ -5,21 +5,21 @@ import kotlin.test.*
 
 class ControlsTest {
     @Test fun interactionPrecedence() {
-        assertEquals(ControlState.Disabled, controlState(false, true, true, true, true))
-        assertEquals(ControlState.Pressed, controlState(true, true, true, true, true))
-        assertEquals(ControlState.Focused, controlState(true, false, true, true, true))
-        assertEquals(ControlState.Hovered, controlState(true, false, false, true, true))
-        assertEquals(ControlState.Selected, controlState(true, false, false, false, true))
-        assertEquals(ControlState.Rest, controlState(true, false, false, false, false))
+        assertEquals(expected = ControlState.Disabled, actual = controlState(enabled = false, pressed = true, focused = true, hovered = true, selected = true))
+        assertEquals(expected = ControlState.Pressed, actual = controlState(enabled = true, pressed = true, focused = true, hovered = true, selected = true))
+        assertEquals(expected = ControlState.Focused, actual = controlState(enabled = true, pressed = false, focused = true, hovered = true, selected = true))
+        assertEquals(expected = ControlState.Hovered, actual = controlState(enabled = true, pressed = false, focused = false, hovered = true, selected = true))
+        assertEquals(expected = ControlState.Selected, actual = controlState(enabled = true, pressed = false, focused = false, hovered = false, selected = true))
+        assertEquals(expected = ControlState.Rest, actual = controlState(enabled = true, pressed = false, focused = false, hovered = false, selected = false))
     }
 
     @Test fun seekAccountsForThumbInsetsAndDirection() {
-        assertEquals(.25f, seekFraction(30f, 110, 5f, false))
-        assertEquals(.75f, seekFraction(30f, 110, 5f, true))
-        assertEquals(0f, seekFraction(-8f, 110, 5f, false))
-        assertEquals(1f, seekFraction(118f, 110, 5f, false))
-        assertEquals(0f, seekFraction(0f, 0, 5f, false))
-        assertEquals(0f, fraction(Float.NaN))
+        assertEquals(expected = .25f, actual = seekFraction(x = 30f, width = 110, radius = 5f, rtl = false))
+        assertEquals(expected = .75f, actual = seekFraction(x = 30f, width = 110, radius = 5f, rtl = true))
+        assertEquals(expected = 0f, actual = seekFraction(x = -8f, width = 110, radius = 5f, rtl = false))
+        assertEquals(expected = 1f, actual = seekFraction(x = 118f, width = 110, radius = 5f, rtl = false))
+        assertEquals(expected = 0f, actual = seekFraction(x = 0f, width = 0, radius = 5f, rtl = false))
+        assertEquals(expected = 0f, actual = fraction(value = Float.NaN))
     }
 }
 
@@ -31,7 +31,7 @@ class ContrastTest {
         pairs.forEach { (ink, fill) ->
             val a = ink.luminance()
             val b = fill.luminance()
-            assertTrue((maxOf(a, b) + .05f) / (minOf(a, b) + .05f) >= 4.5f, "$ink on $fill")
+            assertTrue(actual = (maxOf(a = a, b = b) + .05f) / (minOf(a = a, b = b) + .05f) >= 4.5f, message = "$ink on $fill")
         }
     }
 }

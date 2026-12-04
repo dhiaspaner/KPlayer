@@ -19,7 +19,9 @@ class FakeAudioSession : AudioSession {
     /** Toggles whether (re)acquire grants ownership, for testing denied resumes. */
     var grantOwnership: Boolean = true
 
-    override fun acquire(config: AudioSessionConfig): Boolean {
+    override fun acquire(
+        config: AudioSessionConfig,
+    ): Boolean {
         lastRequestedConfig = config
         return grantOwnership
     }
@@ -28,8 +30,10 @@ class FakeAudioSession : AudioSession {
 
     override fun release() = Unit
 
-    suspend fun emitInterruption(interruption: AudioInterruption) {
-        _interruptions.emit(interruption)
+    suspend fun emitInterruption(
+        interruption: AudioInterruption,
+    ) {
+        _interruptions.emit(value = interruption)
     }
 
 }

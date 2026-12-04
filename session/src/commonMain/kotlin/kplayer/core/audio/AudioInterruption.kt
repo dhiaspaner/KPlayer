@@ -19,7 +19,9 @@ sealed interface AudioInterruption {
      * playback permissible again. It does not imply that playback
      * should automatically resume.
      */
-    data class Ended(val systemAllowsResume: Boolean = true) : AudioInterruption
+    data class Ended(
+        val systemAllowsResume: Boolean = true,
+    ) : AudioInterruption
 
     /**
      * Another app took transient focus we may duck under (lower our volume)

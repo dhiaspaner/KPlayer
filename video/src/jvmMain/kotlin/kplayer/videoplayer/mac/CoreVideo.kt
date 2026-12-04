@@ -36,14 +36,22 @@ internal object CoreVideo {
     private val bytesPerRowFn: Function by lazy { library.getFunction("CVPixelBufferGetBytesPerRow") }
     private val releaseFn: Function by lazy { library.getFunction("CVPixelBufferRelease") }
 
-    fun width(pixelBuffer: Pointer): Int = widthFn.invokeLong(arrayOf<Any>(pixelBuffer)).toInt()
+    fun width(
+        pixelBuffer: Pointer,
+    ): Int = widthFn.invokeLong(arrayOf<Any>(pixelBuffer)).toInt()
 
-    fun height(pixelBuffer: Pointer): Int = heightFn.invokeLong(arrayOf<Any>(pixelBuffer)).toInt()
+    fun height(
+        pixelBuffer: Pointer,
+    ): Int = heightFn.invokeLong(arrayOf<Any>(pixelBuffer)).toInt()
 
-    fun bytesPerRow(pixelBuffer: Pointer): Int =
+    fun bytesPerRow(
+        pixelBuffer: Pointer,
+    ): Int =
         bytesPerRowFn.invokeLong(arrayOf<Any>(pixelBuffer)).toInt()
 
-    fun release(pixelBuffer: Pointer) {
+    fun release(
+        pixelBuffer: Pointer,
+    ) {
         releaseFn.invokeVoid(arrayOf<Any>(pixelBuffer))
     }
 
@@ -57,7 +65,10 @@ internal object CoreVideo {
      *
      * @return `null` if the buffer could not be locked, or whatever [block] returns.
      */
-    fun <T> withLockedBytes(pixelBuffer: Pointer, block: (base: Pointer) -> T): T? {
+    fun <T> withLockedBytes(
+        pixelBuffer: Pointer,
+        block: (base: Pointer) -> T,
+    ): T? {
         if (lockFn.invokeInt(arrayOf<Any>(pixelBuffer, LOCK_READ_ONLY)) != 0) return null
         return try {
             val base = baseAddressFn.invokePointer(arrayOf<Any>(pixelBuffer)) ?: return null

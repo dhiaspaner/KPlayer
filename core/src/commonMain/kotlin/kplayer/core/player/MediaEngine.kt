@@ -68,9 +68,8 @@ interface MediaEngine {
      * A hot stream, not a callback list: engines report from wherever their native
      * stack fires — the main thread for ExoPlayer and `AVPlayer`, a poll thread for
      * the desktop engines — and the flow carries them to [EngineMediaPlayer]'s
-     * scope, which is where every state update belongs. Nothing replays, so an
-     * event reported before anyone collects is gone; [EngineMediaPlayer] subscribes
-     * in its constructor for exactly that reason.
+     * scope. The reporter buffers pending observations for its single owner.
+     * [EngineMediaPlayer] subscribes in its constructor.
      *
      * The shared vocabulary is [PlaybackEvent.PlaybackStarted] / [PlaybackEvent.PlaybackPaused],
      * [PlaybackEvent.BufferingStarted] / [PlaybackEvent.BufferingEnded],
@@ -84,13 +83,18 @@ interface MediaEngine {
     val events: Flow<PlaybackEvent>
 
     /**
-     * Point the engine at [source] without starting to load it.
+     * Register a new item. Every listener, poll and asynchronous completion for it
+     * captures a reporter created with MediaEventReporter.forGeneration(generation).
+     * Zero is reserved for standalone engine use and pre-load diagnostics.
      *
      * @return `false` if this engine cannot represent the source at all (an
      *   unparseable URL, say), in which case nothing must have changed. The caller
      *   turns that into a failure rather than a silent no-op.
      */
-    fun setSource(source: MediaSource): Boolean
+    fun setSource(
+        source: MediaSource,
+        generation: Long = 0L,
+    ): Boolean
 
     /** Begin loading whatever [setSource] accepted; ends in [PlaybackEvent.Ready]. */
     fun prepare()
@@ -99,12 +103,31 @@ interface MediaEngine {
 
     fun pause()
 
-    fun seekTo(positionMs: Long)
+    /** Move the playhead while preserving the selected speed and the play/pause intention. */
+    fun seekTo(
+        positionMs: Long,
+    )
 
-    fun setSpeed(speed: Float)
+    /**
+     * Return true when this engine can observe asynchronous seek settlement. Invoke
+     * the supplied callback for this operation only. The processor validates its identity.
+     */
+    fun seekTo(
+        positionMs: Long,
+        settled: (Boolean) -> Unit,
+    ): Boolean {
+        seekTo(positionMs = positionMs)
+        return false
+    }
+
+    fun setSpeed(
+        speed: Float,
+    )
 
     /** [volume] is already clamped to `0f..1f` by the caller. */
-    fun setVolume(volume: Float)
+    fun setVolume(
+        volume: Float,
+    )
 
     /** Polled while playing to drive `positionMs`. Must be cheap. */
     fun currentPositionMs(): Long

@@ -1,6 +1,11 @@
 package kplayer.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import kplayer.core.state.PlaybackStatus
+import kplayer.ui.template.DefaultControlsTemplate
 import androidx.compose.ui.Modifier
 import kplayer.core.MediaPlayer
 
@@ -26,7 +31,25 @@ import kplayer.core.MediaPlayer
  *   overwrites it from the UI state holder before passing the config down.
  */
 @Composable
-expect fun NativeVideoSurface(
+fun NativeVideoSurface(
+    player: MediaPlayer<*, *>,
+    config: VideoSurfaceConfig,
+    modifier: Modifier,
+) {
+    val state = player.state.collectAsState().value
+    if (state.status == PlaybackStatus.Released) return
+    if (config.showNativeControls) {
+        Box(modifier = modifier) {
+            PlatformVideoSurface(player = player, config = config.copy(showNativeControls = false), modifier = Modifier.fillMaxSize())
+            rememberPlayerState(playbackState = state, onPlaybackAction = player::onAction).DefaultControlsTemplate()
+        }
+    } else {
+        PlatformVideoSurface(player = player, config = config, modifier = modifier)
+    }
+}
+
+@Composable
+internal expect fun PlatformVideoSurface(
     player: MediaPlayer<*, *>,
     config: VideoSurfaceConfig,
     modifier: Modifier,

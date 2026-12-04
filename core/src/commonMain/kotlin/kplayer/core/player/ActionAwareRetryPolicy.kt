@@ -55,14 +55,18 @@ class ActionAwareRetryPolicy(
 ) : PlaybackRetryPolicy {
 
     init {
-        require(maxAttempts > 0) { "maxAttempts must be positive, was $maxAttempts" }
-        require(initialDelay > Duration.ZERO) { "initialDelay must be positive, was $initialDelay" }
-        require(focusRetryDelay > Duration.ZERO) { "focusRetryDelay must be positive, was $focusRetryDelay" }
-        require(maxDelay >= initialDelay) { "maxDelay ($maxDelay) must be >= initialDelay ($initialDelay)" }
+        require(value = maxAttempts > 0) { "maxAttempts must be positive, was $maxAttempts" }
+        require(value = initialDelay > Duration.ZERO) { "initialDelay must be positive, was $initialDelay" }
+        require(value = focusRetryDelay > Duration.ZERO) { "focusRetryDelay must be positive, was $focusRetryDelay" }
+        require(value = maxDelay >= initialDelay) { "maxDelay ($maxDelay) must be >= initialDelay ($initialDelay)" }
     }
 
-    override fun decide(action: PlaybackAction, error: PlaybackError, attempt: Int): RetryDecision {
-        require(attempt >= 1) { "attempt must be 1-indexed (>= 1), was $attempt" }
+    override fun decide(
+        action: PlaybackAction,
+        error: PlaybackError,
+        attempt: Int,
+    ): RetryDecision {
+        require(value = attempt >= 1) { "attempt must be 1-indexed (>= 1), was $attempt" }
         if (attempt >= maxAttempts) return RetryDecision.GiveUp
 
         return when (action) {
@@ -75,9 +79,9 @@ class ActionAwareRetryPolicy(
 
             is PlaybackAction.Load,
             PlaybackAction.Play,
-                -> error.asServerSideRetry(attempt) ?: when (error) {
-                PlaybackError.AudioSessionDenied -> RetryDecision.RetryAfter(focusRetryDelay)
-                is PlaybackError.Unknown -> backoff(attempt)
+                -> error.asServerSideRetry(attempt = attempt) ?: when (error) {
+                PlaybackError.AudioSessionDenied -> RetryDecision.RetryAfter(delay = focusRetryDelay)
+                is PlaybackError.Unknown -> backoff(attempt = attempt)
                 is PlaybackError.Decoder -> RetryDecision.GiveUp
 
                 // Neither is a fault, so neither is retried: a blocked playback
@@ -93,7 +97,7 @@ class ActionAwareRetryPolicy(
                 is PlaybackError.Network, is PlaybackError.Source -> RetryDecision.GiveUp
             }
 
-            is PlaybackAction.SeekTo -> error.asServerSideRetry(attempt) ?: RetryDecision.GiveUp
+            is PlaybackAction.SeekTo -> error.asServerSideRetry(attempt = attempt) ?: RetryDecision.GiveUp
         }
     }
 
@@ -108,18 +112,26 @@ class ActionAwareRetryPolicy(
      * failure was never an HTTP transaction — a malformed container, a codec the
      * device lacks, a file that is not there — and none of those heal by waiting.
      */
-    private fun PlaybackError.asServerSideRetry(attempt: Int): RetryDecision? = when (this) {
-        is PlaybackError.Network -> retryIf(httpStatusCode == null || httpStatusCode >= 500, attempt)
-        is PlaybackError.Source -> retryIf(httpStatusCode != null && httpStatusCode >= 500, attempt)
-        else -> null
+    private fun PlaybackError.asServerSideRetry(
+        attempt: Int,
+    ): RetryDecision? = when (this) {
+        is PlaybackError.Network -> retryIf(serverSide = httpStatusCode == null || httpStatusCode >= 500, attempt = attempt)
+        is PlaybackError.Source -> retryIf(serverSide = httpStatusCode != null && httpStatusCode >= 500, attempt = attempt)
+        is PlaybackError.Decoder, PlaybackError.AudioSessionDenied, is PlaybackError.PlaybackBlocked,
+        is PlaybackError.Aborted, is PlaybackError.Unknown -> null
     }
 
-    private fun retryIf(serverSide: Boolean, attempt: Int): RetryDecision =
-        if (serverSide) backoff(attempt) else RetryDecision.GiveUp
+    private fun retryIf(
+        serverSide: Boolean,
+        attempt: Int,
+    ): RetryDecision =
+        if (serverSide) backoff(attempt = attempt) else RetryDecision.GiveUp
 
-    private fun backoff(attempt: Int): RetryDecision {
-        val shift = (attempt - 1).coerceAtMost(30) // guard against Int overflow in `1 shl n`
+    private fun backoff(
+        attempt: Int,
+    ): RetryDecision {
+        val shift = (attempt - 1).coerceAtMost(maximumValue = 30) // guard against Int overflow in `1 shl n`
         val delay = initialDelay * (1 shl shift)
-        return RetryDecision.RetryAfter(minOf(delay, maxDelay))
+        return RetryDecision.RetryAfter(delay = minOf(a = delay, b = maxDelay))
     }
 }

@@ -31,7 +31,9 @@ internal data class AndroidFocusPlan(
  * [AudioCoexistence.Duck] silently dropped the duck and requested plain transient
  * focus instead. Mode belongs to `AudioAttributes`; see [platformAudioAttributesFor].
  */
-internal fun focusPlanFor(coexistence: AudioCoexistence): AndroidFocusPlan =
+internal fun focusPlanFor(
+    coexistence: AudioCoexistence,
+): AndroidFocusPlan =
     when (coexistence) {
         AudioCoexistence.Exclusive -> AndroidFocusPlan(
             requestsFocus = true,
@@ -73,13 +75,15 @@ internal class FocusChangeTranslator {
     var isDucked: Boolean = false
         private set
 
-    fun translate(focusChange: Int): List<AudioInterruption> = when (focusChange) {
+    fun translate(
+        focusChange: Int,
+    ): List<AudioInterruption> = when (focusChange) {
         AudioManager.AUDIOFOCUS_GAIN ->
             if (isDucked) {
                 isDucked = false
-                listOf(AudioInterruption.DuckEnded)
+                listOf(element = AudioInterruption.DuckEnded)
             } else {
-                listOf(AudioInterruption.Ended(systemAllowsResume = true))
+                listOf(element = AudioInterruption.Ended(systemAllowsResume = true))
             }
 
         AudioManager.AUDIOFOCUS_LOSS,
@@ -88,7 +92,7 @@ internal class FocusChangeTranslator {
                 isDucked = false
                 listOf(AudioInterruption.DuckEnded, AudioInterruption.Began)
             } else {
-                listOf(AudioInterruption.Began)
+                listOf(element = AudioInterruption.Began)
             }
 
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
@@ -99,7 +103,7 @@ internal class FocusChangeTranslator {
                 emptyList()
             } else {
                 isDucked = true
-                listOf(AudioInterruption.DuckBegan)
+                listOf(element = AudioInterruption.DuckBegan)
             }
 
         else -> emptyList()
@@ -118,7 +122,7 @@ internal class FocusChangeTranslator {
     fun endDuck(): List<AudioInterruption> =
         if (isDucked) {
             isDucked = false
-            listOf(AudioInterruption.DuckEnded)
+            listOf(element = AudioInterruption.DuckEnded)
         } else {
             emptyList()
         }

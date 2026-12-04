@@ -57,69 +57,7 @@ Read-side helpers (`isPlaying`, `isBuffering`, `hasError`, `isSeekable`, `progre
 
 ## Architecture
 
-```
-VideoPlayer (expect factory)
-    └── AbstractVideoPlayer          — owns VideoPlayerStateMachine + SharedFlow<PlaybackFeedback>
-            ├── AndroidVideoPlayer   — ExoPlayer; fires PlaybackEvents from Player.Listener
-            ├── IosVideoPlayer       — AVPlayer; fires PlaybackEvents from KVO observers
-            └── DesktopVideoPlayer   — AVFoundation / IMFMediaEngine / GStreamer; state polled
-```
-
-Platform classes implement exactly one method — `execute(action: PlaybackAction)`. All state
-management lives in `AbstractVideoPlayer`.
-
-### Data flow
-
-```
-your call    →  MediaPlayer.play()
-             →  AbstractVideoPlayer.execute(PlaybackAction.Play)     [dispatched to platform]
-             →  native player.play()
-             →  native callback fires  →  onEvent(PlaybackEvent.PlaybackStarted)
-             →  VideoPlayerStateMachine  →  StateFlow<VideoPlayerState>
-```
-
-Three vocabularies, deliberately separate:
-
-- **`PlaybackAction`** — commands from callers.
-- **`PlaybackEvent`** — notifications from the native player. You never construct these.
-- **`VideoPlayerState`** — the single source of truth exposed to UI.
-
-State never changes because you *asked* for something; it changes because the native player
-*reported* something. That is why the seek bar and the actual frames cannot disagree.
-
-## The state machine
-
-`VideoPlayerStateMachine` (internal) drives every status transition through `:state-machine`'s
-graph DSL. Each `PlaybackStatus` is a node; each `PlaybackEvent` subtype is dispatched by its
-`KClass`, so dispatch is an O(1) hash lookup rather than a `when` chain — and an illegal transition
-is simply an edge that does not exist.
-
-Four events bypass the graph, because they carry no status meaning or apply from anywhere:
-
-| Event | Why |
-|---|---|
-| `PositionSynced` | fires several times a second; updates `positionMs` directly |
-| `SubtitleCueChanged` | same — updates `activeSubtitle` directly |
-| `SpeedChanged` / `VolumeChanged` | plain field updates |
-| `Failure` / `ReleaseRequested` | global transitions, valid from any state (`machine.transitionTo(...)`) |
-
-Field updates (`source`, `positionMs`, `durationMs`, `errorMessage`) happen in each node's
-`onEnter`, which receives the triggering event.
-
-The machine takes no scope and no dispatcher: `onEvent` runs the transition inline on the calling
-thread, under the graph's re-entrant lock, and returns with the state already committed — valid
-because every edge action is a non-blocking `StateFlow.update`. So a callback may read `state.value`
-on the next line, and the machine can be driven from a plain JVM test with no main dispatcher
-installed. In practice every event arrives on the main thread anyway: ExoPlayer's `Player.Listener`
-and the iOS KVO/periodic observers all fire there.
-
-Each backend still takes its own `scope`, which dispatches native commands and must be main-thread
-bound. That is the only scope left, and the reason it exists is the opposite of the machine's: the
-native players insist on one particular thread.
-
-**Auto-play after buffering is the platform's job:** when `PlaybackEvent.Ready` fires and
-`playWhenReady == true`, the backend calls `play()`, which eventually produces
-`PlaybackStarted` → `Playing`.
+Audio and video use the same EngineMediaPlayer and PlaybackStateMachine. The video reducer also stores subtitle cues and clears them for each new source. Public methods and controls submit commands. Native observations carry the identity of the item that produced them. The processor commits each accepted decision or observation before publishing its event. [Playback ordering, state transitions and resource ownership](../docs/playback-architecture.md)
 
 ## `VideoSource` variants
 
@@ -139,7 +77,7 @@ A source that cannot be mapped produces `PlaybackEvent.Failure` rather than thro
 ### Android (`AndroidVideoPlayer`)
 
 - Wraps `ExoPlayer`, built from the application context.
-- Audio focus is **not** delegated to ExoPlayer (`handleAudioFocus` is left off): `:audio`'s
+- Audio focus is **not** delegated to ExoPlayer (`handleAudioFocus` is left off): `:session`'s
   `AudioSession` owns focus arbitration.
 - Events come from `Player.Listener`; position ticks from a periodic job.
 - `exoPlayer` is exposed **for rendering only** — `:ui` attaches a `SurfaceView`/`TextureView` to
@@ -148,63 +86,11 @@ A source that cannot be mapped produces `PlaybackEvent.Failure` rather than thro
 ### iOS (`IosVideoPlayer`)
 
 - Wraps `AVPlayer` + `AVPlayerItem`.
-- KVO on `rate`, `status` and `playbackLikelyToKeepUp`; a periodic time observer for position;
-  `AVPlayerItemDidPlayToEndTime` for completion.
+- Item status and buffering KVO drive readiness. Player timeControlStatus reports activity. The shared timer samples position and the item-specific notification reports completion.
 - Subtitle cues arrive through an `AVPlayerItemLegibleOutput`, which *replaces* AVFoundation's own
   caption rendering while attached.
 - `avPlayer` is exposed for rendering only, same contract as Android.
-- **`frameSource` is the second rendering path.** `AvVideoFrameOutput` pulls BGRA frames from an
-  `AVPlayerItemVideoOutput` so `:ui` can draw them as ordinary Compose content
-  (`VideoRenderMode.TEXTURE`). It exists because UIKit interop puts the video in its own layer
-  *above* the Compose scene: under the default `AVPlayerViewController` path the picture cannot be
-  blurred, clipped to a rounded corner, cross-faded or drawn under other Compose content.
-
-  **The player renders the audio; Compose renders the picture.** In that mode there is no layer and
-  no view controller attached at all — the `AVPlayer` plays with nothing to draw into, and the
-  `AVPlayerItemVideoOutput` is what keeps *video* decoding, since it is the only consumer asking for
-  frames. Pulling them is therefore required to be invisible to playback: if attaching an output
-  stalled, re-buffered or re-timed the player, the mode would trade a blur for an audio glitch.
-  `AvFoundationFrameTest` pins both directions — playback and frames advancing together, and
-  disabling the output mid-playback leaving the player running.
-
-  What it gives up is what belongs to `AVPlayerViewController` rather than to `AVPlayer`: AirPlay,
-  Picture-in-Picture and the system's Now Playing integration. Subtitles too, which is why the
-  TEXTURE surface routes cues to `activeSubtitle` regardless of `showNativeSubtitles`.
-
-  **Off unless a surface asks**
-
-  Unlike the desktop engine, which polls because JNA cannot define the Objective-C class KVO needs,
-  Kotlin/Native *can* subclass `NSObject` — `CADisplayLink` and `AVPlayerItemOutputPullDelegate` are
-  both reachable. Polling is still the better fit: `hasNewPixelBufferForItemTime:` is the check
-  either design makes, a coroutine loop cancels with the rest of the engine, and it keeps the copy
-  off the main thread, which a `CADisplayLink` target would not.
-
-  **Two ways out of a pixel buffer.** The output is asked for packed BGRA, and when it obliges a
-  frame is a single `memcpy`. When it does not, the buffer is planar and has no single base address
-  to copy from — so CoreImage converts it instead. That costs a conversion per frame and stays the
-  fallback, but it means a frame is drawn either way rather than the surface going black on a format
-  nobody predicted. Building the attributes dictionary from Kotlin/Native is the fiddly part: the
-  key is a `CPointer<__CFString>` and the value a `UInt`, neither of which bridges to
-  `NSString`/`NSNumber` on its own, so the key is converted to a Kotlin `String` and the FourCC
-  passed as `Int`. Getting that wrong is silent — it was, and the symptom was a black TEXTURE
-  surface with no error anywhere.
-
-  **A failure says so, observably.** Every frame producer reports through one
-  `FrameOutputFailures` (`kplayer.videoplayer.frame`), which is what
-  `VideoFrameSource.frameOutputFailure` exposes as a `StateFlow<String?>` — on all three engines,
-  plus `IosVideoPlayer.frameOutputFailure` for the caller who looks there first. It logs the first
-  reason once (`NSLog` on iOS, `println` elsewhere), keeps it, and clears it when the item changes.
-  Every line is tagged `kplayer/frames`, which `:ui` logs the render half under too — so
-  `grep kplayer/frames` gets the decoder and the renderer in one stream.
-
-  First-wins on purpose: a pump failing every tick would emit sixty lines a second and bury the one
-  that mattered, while a pump failing silently is indistinguishable from a video with no picture.
-  That distinction cost real time twice in this module's history — which is also why it is a flow
-  rather than a field. A reason only a debugger can reach is a reason nobody reads; `:ui`'s
-  `rememberVideoFrameDiagnostics` puts it on screen, and the sample's **Frame output** card is what
-  that looks like.
-
-  Two more consequences worth knowing. Outputs belong to an `AVPlayerItem`
+- The current SDK surface uses AVPlayerViewController for video. Pixel extraction through AVPlayerItemVideoOutput is implemented by the desktop macOS backend.
 
 ### JVM / desktop (`DesktopVideoPlayer`)
 
@@ -215,8 +101,8 @@ nothing to compile per-arch and nothing to package.
 | OS | Engine | Native stack | State |
 |---|---|---|---|
 | macOS | `AvFoundationVideoEngine` | AVFoundation via the ObjC runtime | **verified** on arm64, frames drawn |
-| Windows | `MediaFoundationVideoEngine` | `IMFMediaEngine` (frame-server mode) via COM | **written, never executed**; frames drawn |
-| Linux | `GStreamerVideoEngine` | GStreamer `playbin` + `appsink` | **written, never executed**; frames drawn by Compose |
+| Windows | `MediaFoundationVideoEngine` | `IMFMediaEngine` (frame-server mode) via COM | Windows integration test requires a Windows host. Frames drawn |
+| Linux | `GStreamerVideoEngine` | GStreamer `playbin` + `appsink` | GStreamer frame extraction exercised on macOS. Linux runtime verification pending |
 
 **Frames reach the screen on macOS.** `:ui`'s `NativeVideoSurface.jvm.kt` reads
 `VideoFrameSource.latestFrame()`, wraps the bytes with `org.jetbrains.skia.Image.makeRaster` at
@@ -271,19 +157,7 @@ Frames are **BGRA**, because that is what both decoders produce natively
 without a channel swap anywhere. `rowBytes` is not always `width * 4` — hardware decoders align
 rows — so anything reading the pixels must step by the stride.
 
-`FrameBuffer` sits between decoder and renderer and **drops rather than queues**. A queue would let
-a stalled UI thread back up the decoder until it stuttered or ran out of memory, and at 4K a single
-frame is 33 MB. It rotates three recycled arrays: allocating per frame would be 2 GB/s of garbage at
-60fps, but a slot handed to the renderer must not be overwritten while it is still being read, and
-three slots give the renderer a full frame of slack. A renderer lagging further gets a torn frame
-rather than a stall — the right trade for video. `FrameBufferTest` pins the rotation down and runs
-on every OS, since it is the one piece of the frame path with no native dependency.
-
-Both Apple engines pull from an `AVPlayerItemVideoOutput`, and although the calls cannot be shared —
-iOS reaches AVFoundation through Kotlin/Native cinterop, desktop through `objc_msgSend` over JNA —
-**the decision of when to copy is**, in `FramePump`. Each engine implements `PixelSource` (attach,
-`hasNewFrame`, `publishCurrentFrame`) and the shared driver decides the rest, so the two cannot
-drift. `FramePumpTest` covers the policy against a fake on every target.
+`FrameBuffer` retains the latest frame and rotates three pixel arrays. `VideoFrame.readPixels` pins the selected array for the duration of conversion. A stalled renderer can hold one slot while the decoder uses the others. If no slot is available, the incoming frame is dropped.
 
 The policy is not obvious, and getting it wrong is invisible until the moment it matters. Steady
 state is gated on `hasNewPixelBufferForItemTime:`, because at 4K a needless copy is 33 MB. But that
@@ -355,12 +229,7 @@ scrutiny than most JNA-COM code in this repo gets but is still not the same thin
 created with a null callback and renders into an `HWND` for free, but exposes no way to pull decoded
 frames, which was Windows's only remaining gap next to macOS and Linux — see § Desktop.
 
-`GStreamerVideoEngine` is unverified for a duller reason: the GStreamer natives are not installed on
-the machine it was written on. Its bus-message translation is a close copy of `:audio`'s
-`GStreamerAudioEngine`, which *is* exercised, so the state path is low-risk; the `appsink` frame
-path is entirely new. Installing GStreamer on any OS is enough to exercise it, since `playbin`
-auto-plugs per platform — the engine is Linux's only because macOS and Windows have better options,
-not because it is Linux-specific.
+The GStreamer playbin and appsink paths have a local MP4 integration test that runs wherever the native libraries are installed. The macOS run exercised real frame delivery. Linux audio output and distribution-specific plugins need a Linux runtime.
 
 #### When no engine is available
 
@@ -375,8 +244,7 @@ All three derive from the same `AudioSessionMode`, and a new mode must be handle
 - `kplayer.core.audio.platformAudioAttributesFor` (`:core`, `android.media`) — for focus.
   Applied by `AndroidAudioSession` on every focus request.
 - `kplayer.videoplayer.exoPlayerAudioAttributesFor` (`:video`, media3) — for the output stream.
-  **Currently unused:** `AndroidVideoPlayer` builds `ExoPlayer` with default attributes and never
-  calls this, so the output stream's usage/content type does not yet follow the session mode.
+  The video engine applies these attributes with Media3 focus handling disabled.
 - `kplayer.audioplayer.exoAudioAttributesFor` (`:audio`, media3) — the same thing for the audio
   backend, which *does* apply it via `setAudioAttributes(attrs, handleAudioFocus = false)`.
 

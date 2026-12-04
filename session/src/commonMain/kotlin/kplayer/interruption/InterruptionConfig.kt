@@ -5,7 +5,7 @@ data class InterruptionConfig(
     val backgroundPolicy: BackgroundPolicy = BackgroundPolicy.KeepState,
     val audioFocusPolicy: AudioFocusPolicy = AudioFocusPolicy.RestoreIfPlayingBefore,
     val headphonesPolicy: HeadphonesPolicy = HeadphonesPolicy.PauseAndRequireManualResume,
-    val duckPolicy: DuckPolicy = DuckPolicy.LowerVolume()
+    val duckPolicy: DuckPolicy = DuckPolicy.LowerVolume(),
 ) {
     companion object {
         /** Background audio-style app: keeps playing when backgrounded,

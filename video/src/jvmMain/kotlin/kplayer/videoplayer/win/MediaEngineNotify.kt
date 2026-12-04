@@ -45,19 +45,32 @@ import com.sun.jna.Structure
 internal class MediaEngineNotify {
 
     private fun interface QueryInterfaceCallback : Callback {
-        fun invoke(self: Pointer, riid: Pointer, ppv: Pointer): Int
+        fun invoke(
+            self: Pointer,
+            riid: Pointer,
+            ppv: Pointer,
+        ): Int
     }
 
     private fun interface AddRefCallback : Callback {
-        fun invoke(self: Pointer): Int
+        fun invoke(
+            self: Pointer,
+        ): Int
     }
 
     private fun interface ReleaseCallback : Callback {
-        fun invoke(self: Pointer): Int
+        fun invoke(
+            self: Pointer,
+        ): Int
     }
 
     private fun interface EventNotifyCallback : Callback {
-        fun invoke(self: Pointer, event: Int, param1: Long, param2: Int): Int
+        fun invoke(
+            self: Pointer,
+            event: Int,
+            param1: Long,
+            param2: Int,
+        ): Int
     }
 
     /** `IMFMediaEngineNotify`'s vtable, in its header's declaration order. */
@@ -75,8 +88,8 @@ internal class MediaEngineNotify {
     }
 
     private val queryInterfaceCallback = QueryInterfaceCallback { self, riid, ppv ->
-        val known = MediaFoundation.matchesIid(riid, MediaFoundation.IID_IUNKNOWN) ||
-            MediaFoundation.matchesIid(riid, MediaFoundation.IID_IMFMEDIAENGINENOTIFY)
+        val known = MediaFoundation.matchesIid(riid = riid, iid = MediaFoundation.IID_IUNKNOWN) ||
+            MediaFoundation.matchesIid(riid = riid, iid = MediaFoundation.IID_IMFMEDIAENGINENOTIFY)
         if (known) {
             ppv.setPointer(0, self)
             MediaFoundation.QUERY_INTERFACE_S_OK

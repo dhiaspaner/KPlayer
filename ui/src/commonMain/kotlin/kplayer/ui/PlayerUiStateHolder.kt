@@ -43,10 +43,10 @@ class PlayerUiStateHolder(
     // `var … private set`: the compiler-generated `setScalingMode` /
     // `setFullscreen` setters would collide on the JVM with the same-named
     // mutators below, which are the API this class actually wants to expose.
-    private var _scalingMode by mutableStateOf(scalingMode)
-    private var _controlsVisible by mutableStateOf(controlsVisible)
-    private var _isFullscreen by mutableStateOf(isFullscreen)
-    private var _renderMode by mutableStateOf(renderMode)
+    private var _scalingMode by mutableStateOf(value = scalingMode)
+    private var _controlsVisible by mutableStateOf(value = controlsVisible)
+    private var _isFullscreen by mutableStateOf(value = isFullscreen)
+    private var _renderMode by mutableStateOf(value = renderMode)
 
     /** How the frame is fitted into the surface. Bound to the native surface. */
     val scalingMode: VideoScalingMode get() = _scalingMode
@@ -77,7 +77,9 @@ class PlayerUiStateHolder(
      */
     val renderMode: VideoRenderMode get() = _renderMode
 
-    fun setScalingMode(mode: VideoScalingMode) {
+    fun setScalingMode(
+        mode: VideoScalingMode,
+    ) {
         _scalingMode = mode
     }
 
@@ -98,7 +100,9 @@ class PlayerUiStateHolder(
         _controlsVisible = !_controlsVisible
     }
 
-    fun setRenderMode(mode: VideoRenderMode) {
+    fun setRenderMode(
+        mode: VideoRenderMode,
+    ) {
         _renderMode = mode
     }
 
@@ -115,7 +119,9 @@ class PlayerUiStateHolder(
         }
     }
 
-    fun setFullscreen(fullscreen: Boolean) {
+    fun setFullscreen(
+        fullscreen: Boolean,
+    ) {
         _isFullscreen = fullscreen
     }
 
@@ -144,8 +150,8 @@ class PlayerUiStateHolder(
                     scalingMode = VideoScalingMode.entries[it[0] as Int],
                     controlsVisible = it[1] as Boolean,
                     isFullscreen = it[2] as Boolean,
-                    renderMode = (it.getOrNull(3) as? Int)
-                        ?.let(VideoRenderMode.entries::getOrNull)
+                    renderMode = (it.getOrNull(index = 3) as? Int)
+                        ?.let(block = VideoRenderMode.entries::getOrNull)
                         ?: VideoRenderMode.Default,
                 )
             },
@@ -180,5 +186,5 @@ fun rememberPlayerUiStateHolder(
     isFullscreen: Boolean = false,
     renderMode: VideoRenderMode = VideoRenderMode.Default,
 ): PlayerUiStateHolder = rememberSaveable(saver = PlayerUiStateHolder.Saver) {
-    PlayerUiStateHolder(scalingMode, controlsVisible, isFullscreen, renderMode)
+    PlayerUiStateHolder(scalingMode = scalingMode, controlsVisible = controlsVisible, isFullscreen = isFullscreen, renderMode = renderMode)
 }

@@ -5,11 +5,10 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kplayer.appContext
 
 actual fun createAudioSession(): AudioSession =
-    AndroidAudioSession(appContext)
+    AndroidAudioSession(context = appContext)
 
 /**
  * Audio ownership on Android, expressed as an audio-focus request.
@@ -31,8 +30,8 @@ internal class AndroidAudioSession(
     private val context: Context,
 ) : AudioSession {
 
-    private val _interruptions = MutableSharedFlow<AudioInterruption>(extraBufferCapacity = 4)
-    override val interruptions: Flow<AudioInterruption> = _interruptions
+    private val _interruptions = InterruptionInbox()
+    override val interruptions: Flow<AudioInterruption> = _interruptions.events
 
     private val audioManager: AudioManager by lazy {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -43,39 +42,39 @@ internal class AndroidAudioSession(
 
     private val focusChanges = FocusChangeTranslator()
 
-    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        focusChanges.translate(focusChange).forEach(_interruptions::tryEmit)
-    }
+    private var listener: AudioManager.OnAudioFocusChangeListener? = null
+    private var registration = 0L
+    private var hasFocus = false
+    override var allowsManualReacquisition = true
+        private set
 
-    override fun reacquire(): Boolean = lastRequestedConfig?.let { acquire(it) } ?: true
+    override fun reacquire(): Boolean = lastRequestedConfig?.let { acquire(config = it) } ?: false
 
-    override fun acquire(config: AudioSessionConfig): Boolean {
+    override fun acquire(
+        config: AudioSessionConfig,
+    ): Boolean {
+        if (hasFocus && config == lastRequestedConfig) return true
+        release()
         lastRequestedConfig = config
-
-        val plan = focusPlanFor(config.coexistence)
-
-        // Coexisting with others: hold no focus request (so we never pause other
-        // apps) and the system won't notify us to stop. Playback always proceeds.
-        if (!plan.requestsFocus) {
-            focusRequest = null
-            focusChanges.endDuck().forEach(_interruptions::tryEmit)
-            return true
+        val plan = focusPlanFor(coexistence = config.coexistence)
+        if (!plan.requestsFocus) return true
+        val token = ++registration
+        val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+            if (token == registration) {
+                allowsManualReacquisition = change == AudioManager.AUDIOFOCUS_LOSS
+                hasFocus = change == AudioManager.AUDIOFOCUS_GAIN ||
+                    change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
+                focusChanges.translate(focusChange = change).forEach(action = _interruptions::report)
+            }
         }
-
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        listener = focusChangeListener
+        hasFocus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val request = AudioFocusRequest.Builder(plan.focusGain)
-                .setAudioAttributes(platformAudioAttributesFor(config.mode))
+                .setAudioAttributes(platformAudioAttributesFor(mode = config.mode))
                 .setOnAudioFocusChangeListener(focusChangeListener)
-                // Always false, and not derived from AudioCoexistence — the two
-                // are opposite directions. AudioCoexistence says how *we* treat
-                // *other* apps; this says how we react to being ducked, and
-                // `true` means "don't duck me, send LOSS_TRANSIENT and I'll
-                // pause". This used to be `coexistence != Duck`, so the default
-                // Exclusive config asked never to be told about ducking, and
-                // AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK stopped arriving: the whole
-                // DuckBegan/DuckEnded machine was dead on O+, and DuckPolicy
-                // .LowerVolume — the library default — silently became a pause.
-                .setWillPauseWhenDucked(false)
+                // Ask AudioManager to deliver duckable loss to our listener. With
+                // automatic ducking it can change the mix without notifying KPlayer.
+                .setWillPauseWhenDucked(true)
                 .build()
 
             focusRequest = request
@@ -88,19 +87,27 @@ internal class AndroidAudioSession(
                 plan.focusGain,
             ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
+        allowsManualReacquisition = !hasFocus
+        return hasFocus
     }
 
+    override fun dispose() = _interruptions.close()
+
     override fun release() {
+        registration++
+        allowsManualReacquisition = true
+        hasFocus = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
             focusRequest = null
         } else {
             @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(focusChangeListener)
+            listener?.let(block = audioManager::abandonAudioFocus)
         }
+        listener = null
         // We will get no further callbacks, so a duck in progress can never be
         // ended by one — close it here or the handler holds our volume down for
         // good and the next session's AUDIOFOCUS_GAIN reads as a stale duck end.
-        focusChanges.endDuck().forEach(_interruptions::tryEmit)
+        focusChanges.endDuck().forEach(action = _interruptions::report)
     }
 }

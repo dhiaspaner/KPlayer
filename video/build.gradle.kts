@@ -56,7 +56,7 @@ kotlin {
         compilations["main"].cinterops {
             create("nskeyvalueobserving") {
                 defFile(
-                    project.file(
+                    file = project.file(
                         "src/nativeInterop/cinterop/nskeyvalueobserving.def"
                     )
                 )
@@ -67,33 +67,33 @@ kotlin {
     sourceSets {
 
         commonMain.dependencies {
-            implementation(project(":core"))
-            implementation(project(":session"))
-            implementation(project(":state-machine"))
+            implementation(dependencyNotation = project(path = ":core"))
+            implementation(dependencyNotation = project(path = ":session"))
+            implementation(dependencyNotation = project(path = ":state-machine"))
         }
 
         androidMain.dependencies {
-            implementation(libs.media3.exoplayer)
+            implementation(dependencyNotation = libs.media3.exoplayer)
         }
 
         jvmMain.dependencies {
-            implementation(libs.gstreamer)
+            implementation(dependencyNotation = libs.gstreamer)
             // The desktop engines are pure JNA: AVFoundation through the ObjC
             // runtime on macOS, MFPlay through COM on Windows. No native shim is
             // built, so there is nothing to compile per-OS.
-            implementation(libs.jna)
-            implementation(libs.jna.platform)
+            implementation(dependencyNotation = libs.jna)
+            implementation(dependencyNotation = libs.jna.platform)
         }
 
         wasmJsMain.dependencies {
             // org.w3c.dom bindings for the <video> element; :core api-exposes the
             // same artifact, but declaring it keeps the dependency honest.
-            implementation(libs.kotlinx.browser)
+            implementation(dependencyNotation = libs.kotlinx.browser)
         }
 
         commonTest.dependencies {
-            implementation(libs.kotlin.test)
-            implementation(libs.kotlin.coroutines.test)
+            implementation(dependencyNotation = libs.kotlin.test)
+            implementation(dependencyNotation = libs.kotlin.coroutines.test)
         }
 
         iosTest {
@@ -103,12 +103,18 @@ kotlin {
     }
 }
 
+// Real AVPlayer clock and decoder services require a booted simulator.
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+    standalone.set(false)
+    device.set(providers.gradleProperty("kplayer.iosSimulator").orElse("booted"))
+}
+
 mavenPublishing {
     publishToMavenCentral()
 
     signAllPublications()
 
-    coordinates(group.toString(), "video", version.toString())
+    coordinates(groupId = group.toString(), artifactId = "video", version = version.toString())
 
     pom {
         name = "kplayer-video"

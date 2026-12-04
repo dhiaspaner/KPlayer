@@ -19,22 +19,22 @@ class DesktopErrorMappingTest {
 
     @Test
     fun `a cancelled url load is an abort rather than a failure`() {
-        assertIs<PlaybackError.Aborted>(apple("NSURLErrorDomain", -999L))
+        assertIs<PlaybackError.Aborted>(value = apple(domain = "NSURLErrorDomain", code = -999L))
     }
 
     @Test
     fun `a timeout is a network failure`() {
-        assertIs<PlaybackError.Network>(apple("NSURLErrorDomain", -1001L))
+        assertIs<PlaybackError.Network>(value = apple(domain = "NSURLErrorDomain", code = -1001L))
     }
 
     @Test
     fun `a missing file is a source failure`() {
-        assertIs<PlaybackError.Source>(apple("NSURLErrorDomain", -1100L))
+        assertIs<PlaybackError.Source>(value = apple(domain = "NSURLErrorDomain", code = -1100L))
     }
 
     @Test
     fun `an unrecognised container is a decoder failure`() {
-        assertIs<PlaybackError.Decoder>(apple("AVFoundationErrorDomain", -11828L))
+        assertIs<PlaybackError.Decoder>(value = apple(domain = "AVFoundationErrorDomain", code = -11828L))
     }
 
     /**
@@ -44,39 +44,39 @@ class DesktopErrorMappingTest {
      */
     @Test
     fun `a media services reset stays unknown so it keeps being retried`() {
-        assertIs<PlaybackError.Unknown>(apple("AVFoundationErrorDomain", -11819L))
+        assertIs<PlaybackError.Unknown>(value = apple(domain = "AVFoundationErrorDomain", code = -11819L))
     }
 
     @Test
     fun `an unknown domain keeps the description`() {
-        val error = apple("SomeOtherDomain", 7L, "went wrong")
+        val error = apple(domain = "SomeOtherDomain", code = 7L, description = "went wrong")
 
-        assertIs<PlaybackError.Unknown>(error)
-        assertEquals("went wrong", error.message)
+        assertIs<PlaybackError.Unknown>(value = error)
+        assertEquals(expected = "went wrong", actual = error.message)
     }
 
     @Test
     fun `a null description falls back to the domain and code`() {
-        assertEquals("SomeOtherDomain error 7", apple("SomeOtherDomain", 7L).message)
+        assertEquals(expected = "SomeOtherDomain error 7", actual = apple(domain = "SomeOtherDomain", code = 7L).message)
     }
 
     // ── GStreamer ─────────────────────────────────────────────────────────────
 
     @Test
     fun `gstreamer text separates transport from source from codec`() {
-        assertIs<PlaybackError.Network>(gstreamer(3, "Could not resolve server name."))
-        assertIs<PlaybackError.Source>(gstreamer(3, "Resource not found."))
+        assertIs<PlaybackError.Network>(value = gstreamer(code = 3, message = "Could not resolve server name."))
+        assertIs<PlaybackError.Source>(value = gstreamer(code = 3, message = "Resource not found."))
         assertIs<PlaybackError.Decoder>(
-            gstreamer(5, "Your GStreamer installation is missing a plug-in: decoder")
+            value = gstreamer(code = 5, message = "Your GStreamer installation is missing a plug-in: decoder")
         )
     }
 
     @Test
     fun `an unrecognised gstreamer message stays unknown and keeps the code`() {
-        val error = gstreamer(9, "Internal data stream error.")
+        val error = gstreamer(code = 9, message = "Internal data stream error.")
 
-        assertIs<PlaybackError.Unknown>(error)
-        assertEquals("GStreamer error 9: Internal data stream error.", error.message)
+        assertIs<PlaybackError.Unknown>(value = error)
+        assertEquals(expected = "GStreamer error 9: Internal data stream error.", actual = error.message)
     }
 
     // ── Media Foundation ──────────────────────────────────────────────────────
@@ -89,36 +89,36 @@ class DesktopErrorMappingTest {
      */
     @Test
     fun `media foundation codes classify as the html error model they copy`() {
-        assertIs<PlaybackError.Aborted>(mediaFoundation(1))
-        assertIs<PlaybackError.Network>(mediaFoundation(2))
-        assertIs<PlaybackError.Decoder>(mediaFoundation(3))
-        assertIs<PlaybackError.Source>(mediaFoundation(4))
+        assertIs<PlaybackError.Aborted>(value = mediaFoundation(code = 1))
+        assertIs<PlaybackError.Network>(value = mediaFoundation(code = 2))
+        assertIs<PlaybackError.Decoder>(value = mediaFoundation(code = 3))
+        assertIs<PlaybackError.Source>(value = mediaFoundation(code = 4))
     }
 
     @Test
     fun `an encrypted stream is a source failure, not a decode one`() {
-        assertIs<PlaybackError.Source>(mediaFoundation(5))
+        assertIs<PlaybackError.Source>(value = mediaFoundation(code = 5))
     }
 
     @Test
     fun `an unrecognised media foundation code stays unknown and keeps the code`() {
-        val error = mediaFoundation(99)
+        val error = mediaFoundation(code = 99)
 
-        assertIs<PlaybackError.Unknown>(error)
-        assertEquals("Media Foundation error 99", error.message)
+        assertIs<PlaybackError.Unknown>(value = error)
+        assertEquals(expected = "Media Foundation error 99", actual = error.message)
     }
 
     // ── A plain throw, from a poll tick or any action ─────────────────────────
 
     @Test
     fun `a missing native library is not the media's fault`() {
-        val error = NativeError(UnsatisfiedLinkError("no gstreamer in java.library.path"))
+        val error = NativeError(cause = UnsatisfiedLinkError("no gstreamer in java.library.path"))
             .toPlaybackError()
 
-        assertIs<PlaybackError.Unknown>(error)
+        assertIs<PlaybackError.Unknown>(value = error)
         assertEquals(
-            "Playback backend unavailable: no gstreamer in java.library.path",
-            error.message,
+            expected = "Playback backend unavailable: no gstreamer in java.library.path",
+            actual = error.message,
         )
     }
 
@@ -131,18 +131,27 @@ class DesktopErrorMappingTest {
     fun `a throw from a poll tick keeps the throwable behind the description`() {
         val thrown = java.io.IOException("socket died mid-read")
 
-        val error = NativeError(thrown).toPlaybackError()
+        val error = NativeError(cause = thrown).toPlaybackError()
 
-        assertIs<PlaybackError.Network>(error)
-        assertEquals(thrown, error.cause)
+        assertIs<PlaybackError.Network>(value = error)
+        assertEquals(expected = thrown, actual = error.cause)
     }
 
-    private fun apple(domain: String, code: Long, description: String? = null): PlaybackError =
-        NativeError.avError(domain, code, description).toPlaybackError()
+    private fun apple(
+        domain: String,
+        code: Long,
+        description: String? = null,
+    ): PlaybackError =
+        NativeError.avError(domain = domain, code = code, description = description).toPlaybackError()
 
-    private fun gstreamer(code: Int, message: String): PlaybackError =
-        NativeError.gstreamer(code, message).toPlaybackError()
+    private fun gstreamer(
+        code: Int,
+        message: String,
+    ): PlaybackError =
+        NativeError.gstreamer(code = code, message = message).toPlaybackError()
 
-    private fun mediaFoundation(code: Int): PlaybackError =
-        NativeError.mediaFoundation(code).toPlaybackError()
+    private fun mediaFoundation(
+        code: Int,
+    ): PlaybackError =
+        NativeError.mediaFoundation(code = code).toPlaybackError()
 }

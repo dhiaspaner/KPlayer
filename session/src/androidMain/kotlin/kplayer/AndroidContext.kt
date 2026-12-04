@@ -14,6 +14,8 @@ import android.content.Context
 lateinit var appContext: Context
     private set
 
-fun initializeContext(context: Context) {
+fun initializeContext(
+    context: Context,
+) {
     appContext = context.applicationContext
 }

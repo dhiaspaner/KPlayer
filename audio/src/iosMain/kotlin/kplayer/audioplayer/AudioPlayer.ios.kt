@@ -19,6 +19,6 @@ actual fun AudioPlayer(
         IosAudioPlayer()
     }
 
-    interruptionConfig(interruptionConfig)
-    mode(audioSessionMode)
+    interruptionConfig(config = interruptionConfig)
+    mode(mode = audioSessionMode)
 }

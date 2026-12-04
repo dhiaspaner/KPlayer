@@ -31,9 +31,9 @@ internal object DesktopVideoEngines {
     private val os: Os by lazy {
         val name = System.getProperty("os.name")?.lowercase().orEmpty()
         when {
-            name.contains("win") -> Os.WINDOWS
-            name.contains("mac") || name.contains("darwin") -> Os.MAC
-            name.contains("nux") || name.contains("nix") -> Os.LINUX
+            name.contains(other = "win") -> Os.WINDOWS
+            name.contains(other = "mac") || name.contains(other = "darwin") -> Os.MAC
+            name.contains(other = "nux") || name.contains(other = "nix") -> Os.LINUX
             else -> Os.OTHER
         }
     }
@@ -81,6 +81,6 @@ internal object DesktopVideoEngines {
         Os.LINUX -> GStreamerVideoEngine()
         // Unreachable: isAvailable is false here, and the caller checks it before
         // constructing a player.
-        Os.OTHER -> error(unavailableReason)
+        Os.OTHER -> error(message = unavailableReason)
     }
 }

@@ -13,4 +13,4 @@ import kplayer.core.state.MediaSource
  * code path as the others — and so it starts working the day the desktop engine
  * lands.
  */
-actual fun PlatformFile.toMediaSource(): MediaSource = MediaSource.FilePath(path)
+actual fun PlatformFile.toMediaSource(): MediaSource = MediaSource.FilePath(path = path)

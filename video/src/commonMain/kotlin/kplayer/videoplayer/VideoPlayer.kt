@@ -9,6 +9,6 @@ import kplayer.core.state.MediaSource
 
 
 expect fun VideoPlayer(
-    interruptionConfig: StateFlow<InterruptionConfig> = MutableStateFlow(InterruptionConfig.StrictManualResume),
-    audioSessionMode: AudioSessionMode
+    interruptionConfig: StateFlow<InterruptionConfig> = MutableStateFlow(value = InterruptionConfig.StrictManualResume),
+    audioSessionMode: AudioSessionMode,
 ): MediaPlayer<MediaSource, VideoPlayerState>

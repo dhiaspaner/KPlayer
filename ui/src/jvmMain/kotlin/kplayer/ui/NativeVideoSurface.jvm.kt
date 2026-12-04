@@ -2,6 +2,9 @@ package kplayer.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import kplayer.core.state.PlaybackStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import kplayer.core.MediaPlayer
@@ -26,7 +29,7 @@ import kplayer.videoplayer.DesktopVideoPlayer
  * there is exactly one thing each engine can do.
  */
 @Composable
-actual fun NativeVideoSurface(
+internal actual fun PlatformVideoSurface(
     player: MediaPlayer<*, *>,
     config: VideoSurfaceConfig,
     modifier: Modifier,
@@ -36,20 +39,23 @@ actual fun NativeVideoSurface(
     // Inert on desktop: Compose's owner ignores keepScreenOn there. Applied
     // anyway so all four surfaces carry the request the same way, and so it
     // lights up if the owner ever honours it.
-    val surfaceModifier = modifier.then(keepScreenOnModifier(player, config))
+    val surfaceModifier = modifier.then(other = keepScreenOnModifier(player = player, config = config))
 
-    if (frameSource != null) {
-        ComposeVideoFrameSurface(
-            frameSource = frameSource,
-            config = config,
-            modifier = surfaceModifier,
-        )
+    val state = player.state.collectAsState().value
+    if (frameSource != null && !state.details.preparing && state.status != PlaybackStatus.Stopped) {
+        key(state.details.generation) {
+            ComposeVideoFrameSurface(
+                frameSource = frameSource,
+                config = config,
+                modifier = surfaceModifier,
+            )
+        }
     } else {
         // A player with no desktop engine behind it — a fake in a preview or a
         // test, or an OS with no engine at all. Nothing to draw is not an error,
         // so the configured background stands in, exactly as it did before there
         // was any desktop backend.
-        Box(surfaceModifier.background(config.backgroundColor))
+        Box(modifier = surfaceModifier.background(color = config.backgroundColor))
     }
 }
 

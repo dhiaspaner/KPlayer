@@ -19,7 +19,13 @@ import designsystem.theme.*
 internal enum class ControlState { Disabled, Pressed, Focused, Hovered, Selected, Rest }
 
 // A focused control keeps its independent outline even during a press.
-internal fun controlState(enabled: Boolean, pressed: Boolean, focused: Boolean, hovered: Boolean, selected: Boolean) =
+internal fun controlState(
+    enabled: Boolean,
+    pressed: Boolean,
+    focused: Boolean,
+    hovered: Boolean,
+    selected: Boolean,
+) =
     when {
         !enabled -> ControlState.Disabled
         pressed -> ControlState.Pressed
@@ -37,20 +43,20 @@ data class StudioButtonStyle(
     val pressedFill: Color,
     val hoverFill: Color,
     val shape: Shape,
-    val horizontalPadding: Dp
+    val horizontalPadding: Dp,
 )
 
 object StudioButtonDefaults {
     @Composable
-    fun primaryStyle() = with(StudioTheme.colors) {
+    fun primaryStyle() = with(receiver = StudioTheme.colors) {
         StudioButtonStyle(
-            fill = primary, ink = onPrimary, Color.Transparent, primaryPressed, primaryHighlight,
-            StudioTheme.shapes.small, StudioTheme.spacing.md
+            fill = primary, ink = onPrimary, border = Color.Transparent, pressedFill = primaryPressed, hoverFill = primaryHighlight,
+            shape = StudioTheme.shapes.small, horizontalPadding = StudioTheme.spacing.md
         )
     }
 
     @Composable
-    fun secondaryStyle() = with(StudioTheme.colors) {
+    fun secondaryStyle() = with(receiver = StudioTheme.colors) {
         primaryStyle().copy(
             fill = surfaceElevated,
             ink = textPrimary,
@@ -72,24 +78,27 @@ object StudioButtonDefaults {
 
 @Composable
 fun StudioButton(
-    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    selected: Boolean? = null, style: StudioButtonStyle = StudioButtonDefaults.primaryStyle(),
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    selected: Boolean? = null,
+    style: StudioButtonStyle = StudioButtonDefaults.primaryStyle(),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    content: @Composable RowScope.() -> Unit
+    content: @Composable RowScope.() -> Unit,
 ) {
     val pressed by interactionSource.collectIsPressedAsState()
     val focused by interactionSource.collectIsFocusedAsState()
     val hovered by interactionSource.collectIsHoveredAsState()
-    val state = controlState(enabled, pressed, focused, hovered, selected == true)
+    val state = controlState(enabled = enabled, pressed = pressed, focused = focused, hovered = hovered, selected = selected == true)
     val colors = StudioTheme.colors
     val fill by animateColorAsState(
-        when (state) {
+        targetValue = when (state) {
             ControlState.Disabled -> colors.surfaceElevated
             ControlState.Pressed -> style.pressedFill
             ControlState.Focused, ControlState.Hovered -> style.hoverFill
             ControlState.Selected -> colors.primary
             ControlState.Rest -> style.fill
-        }, tween(StudioTheme.motion.feedbackMillis)
+        }, animationSpec = tween(durationMillis = StudioTheme.motion.feedbackMillis)
     )
     val ink = when (state) {
         ControlState.Disabled -> colors.textSecondary
@@ -97,52 +106,59 @@ fun StudioButton(
         else -> style.ink
     }
     val action = if (selected == null) Modifier.clickable(
-        interactionSource,
-        null,
-        enabled,
+        interactionSource = interactionSource,
+        indication = null,
+        enabled = enabled,
         role = Role.Button,
         onClick = onClick
     )
-    else Modifier.selectable(selected, interactionSource, null, enabled, Role.Tab, onClick)
+    else Modifier.selectable(selected = selected, interactionSource = interactionSource, indication = null, enabled = enabled, role = Role.Tab, onClick = onClick)
     val outlined = enabled && (focused || selected == true)
     Row(
-        modifier
-            .clip(style.shape).background(fill)
+        modifier = modifier
+            .clip(shape = style.shape).background(color = fill)
             .border(
-                if (outlined) StudioTheme.borders.focus else StudioTheme.borders.hairline,
-                if (outlined) colors.primary else style.border, style.shape
+                width = if (outlined) StudioTheme.borders.focus else StudioTheme.borders.hairline,
+                color = if (outlined) colors.primary else style.border, shape = style.shape
             )
-            .then(action).defaultMinSize(minHeight = StudioTheme.dimensions.control)
+            .then(other = action).defaultMinSize(minHeight = StudioTheme.dimensions.control)
             .padding(horizontal = style.horizontalPadding),
-        horizontalArrangement = Arrangement.spacedBy(StudioTheme.spacing.sm, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(space = StudioTheme.spacing.sm, alignment = Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CompositionLocalProvider(LocalInk provides ink) { content() }
+        CompositionLocalProvider(value = LocalInk provides ink) { content() }
     }
 }
 
 @Immutable
-data class StudioIconButtonStyle(val button: StudioButtonStyle, val size: Dp)
+data class StudioIconButtonStyle(
+    val button: StudioButtonStyle,
+    val size: Dp,
+)
 
 object StudioIconButtonDefaults {
     @Composable
     fun standardStyle() = StudioIconButtonStyle(
-        StudioButtonDefaults.secondaryStyle().copy(horizontalPadding = StudioTheme.spacing.xs),
-        StudioTheme.dimensions.control
+        button = StudioButtonDefaults.secondaryStyle().copy(horizontalPadding = StudioTheme.spacing.xs),
+        size = StudioTheme.dimensions.control
     )
 }
 
 @Composable
 fun StudioIconButton(
-    description: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    style: StudioIconButtonStyle = StudioIconButtonDefaults.standardStyle(), content: @Composable () -> Unit
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: StudioIconButtonStyle = StudioIconButtonDefaults.standardStyle(),
+    content: @Composable () -> Unit,
 ) {
     StudioButton(
-        onClick,
-        modifier.sizeIn(minWidth = style.size, minHeight = style.size),
-        enabled,
+        onClick = onClick,
+        modifier = modifier.sizeIn(minWidth = style.size, minHeight = style.size),
+        enabled = enabled,
         style = style.button
     ) {
-        Box(Modifier.clearAndSetSemantics { contentDescription = description }) { content() }
+        Box(modifier = Modifier.clearAndSetSemantics { contentDescription = description }) { content() }
     }
 }

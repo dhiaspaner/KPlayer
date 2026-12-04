@@ -13,11 +13,11 @@ actual fun AudioPlayer(
     audioSessionMode: AudioSessionMode,
 ): MediaPlayer<MediaSource, AudioPlayerState> = MediaPlayer {
 
-    interruptionConfig(interruptionConfig)
+    interruptionConfig(config = interruptionConfig)
 
     player {
-        AndroidAudioPlayer(appContext, audioSessionMode)
+        AndroidAudioPlayer(context = appContext, audioSessionMode = audioSessionMode)
     }
 
-    mode(audioSessionMode)
+    mode(mode = audioSessionMode)
 }

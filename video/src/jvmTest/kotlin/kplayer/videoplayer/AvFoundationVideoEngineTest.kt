@@ -43,11 +43,11 @@ class AvFoundationVideoEngineTest {
             "/System/Library/Sounds/Submarine.aiff",
             "/System/Library/Sounds/Blow.aiff",
             "/System/Library/Sounds/Ping.aiff",
-        ).map(::File).firstOrNull(File::exists)
+        ).map(transform = ::File).firstOrNull(predicate = File::exists)
 
     private val isMac: Boolean
         get() = System.getProperty("os.name").orEmpty().lowercase().let {
-            it.contains("mac") || it.contains("darwin")
+            it.contains(other = "mac") || it.contains(other = "darwin")
         }
 
     /**
@@ -57,12 +57,14 @@ class AvFoundationVideoEngineTest {
      * the constructor returns: the engine's flow does not replay, and `prepare()`
      * reports buffering immediately.
      */
-    private class Recorder(engine: MediaEngine) {
+    private class Recorder(
+        engine: MediaEngine,
+    ) {
         val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
         @Volatile var durationMs: Long = -1
         @Volatile var error: String? = null
 
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        private val scope = CoroutineScope(context = SupervisorJob() + Dispatchers.Default)
 
         init {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -92,7 +94,7 @@ class AvFoundationVideoEngineTest {
 
         fun stop() = scope.cancel()
 
-        fun snapshot(): List<String> = synchronized(events) { events.toList() }
+        fun snapshot(): List<String> = synchronized(lock = events) { events.toList() }
     }
 
     /**
@@ -100,16 +102,18 @@ class AvFoundationVideoEngineTest {
      * host one. Release happens in a `finally` so a failed assertion still tears
      * the poll thread and the native player down.
      */
-    private fun withEngine(body: (AvFoundationVideoEngine, Recorder) -> Unit) {
-        if (!isMac) return println("skipped: not macOS")
-        val file = mediaFile ?: return println("skipped: no system media file found")
+    private fun withEngine(
+        body: (AvFoundationVideoEngine, Recorder) -> Unit,
+    ) {
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = mediaFile ?: return println(message = "skipped: no system media file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
             assertTrue(
-                engine.setSource(MediaSource.FilePath(file.absolutePath)),
-                "engine rejected ${file.absolutePath}",
+                actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)),
+                message = "engine rejected ${file.absolutePath}",
             )
             engine.prepare()
             body(engine, recorder)
@@ -120,7 +124,10 @@ class AvFoundationVideoEngineTest {
     }
 
     /** Spins until [condition] holds or [timeoutMs] elapses. */
-    private fun waitFor(timeoutMs: Long = 5_000, condition: () -> Boolean): Boolean {
+    private fun waitFor(
+        timeoutMs: Long = 5_000,
+        condition: () -> Boolean,
+    ): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (condition()) return true
@@ -131,67 +138,67 @@ class AvFoundationVideoEngineTest {
 
     @Test
     fun `loading reports ready with a real duration`() = withEngine { _, recorder ->
-        assertTrue(waitFor { recorder.durationMs >= 0 }, "never became ready: ${recorder.snapshot()}")
+        assertTrue(actual = waitFor { recorder.durationMs >= 0 }, message = "never became ready: ${recorder.snapshot()}")
 
         // The load-bearing assertion of the whole engine: a non-zero duration
         // means a 24-byte CMTime came back through JNA intact. A wrong ABI gives
         // 0 or garbage, not a plausible number.
         assertTrue(
-            recorder.durationMs in 1..600_000,
-            "implausible duration ${recorder.durationMs}ms — suspect the CMTime ABI",
+            actual = recorder.durationMs in 1..600_000,
+            message = "implausible duration ${recorder.durationMs}ms — suspect the CMTime ABI",
         )
-        assertTrue("ready" in recorder.snapshot())
+        assertTrue(actual = "ready" in recorder.snapshot())
     }
 
     @Test
     fun `buffering is reported around the load and cleared when ready`() = withEngine { _, recorder ->
-        assertTrue(waitFor { recorder.durationMs >= 0 })
+        assertTrue(actual = waitFor { recorder.durationMs >= 0 })
 
         val events = recorder.snapshot()
-        assertEquals("buffering", events.first(), "load should open with a buffering report")
-        assertTrue(events.indexOf("buffered") < events.indexOf("ready") + 1, "buffering must clear by ready")
+        assertEquals(expected = "buffering", actual = events.first(), message = "load should open with a buffering report")
+        assertTrue(actual = events.indexOf(element = "buffered") < events.indexOf(element = "ready") + 1, message = "buffering must clear by ready")
     }
 
     @Test
     fun `playing is reported only after the player actually starts`() = withEngine { engine, recorder ->
-        assertTrue(waitFor { recorder.durationMs >= 0 })
+        assertTrue(actual = waitFor { recorder.durationMs >= 0 })
 
         // Nothing may claim playback before play() is called — the engine must
         // report facts, never the intention it was handed.
-        assertFalse("playing" in recorder.snapshot(), "reported playing before play()")
+        assertFalse(actual = "playing" in recorder.snapshot(), message = "reported playing before play()")
 
         engine.play()
-        assertTrue(waitFor { "playing" in recorder.snapshot() }, "never reported playing: ${recorder.snapshot()}")
+        assertTrue(actual = waitFor { "playing" in recorder.snapshot() }, message = "never reported playing: ${recorder.snapshot()}")
     }
 
     @Test
     fun `the position advances while playing`() = withEngine { engine, recorder ->
-        assertTrue(waitFor { recorder.durationMs >= 0 })
+        assertTrue(actual = waitFor { recorder.durationMs >= 0 })
         engine.play()
-        assertTrue(waitFor { engine.currentPositionMs() > 100 }, "position never advanced")
+        assertTrue(actual = waitFor { engine.currentPositionMs() > 100 }, message = "position never advanced")
     }
 
     @Test
     fun `pausing is reported`() = withEngine { engine, recorder ->
-        assertTrue(waitFor { recorder.durationMs >= 0 })
+        assertTrue(actual = waitFor { recorder.durationMs >= 0 })
         engine.play()
-        assertTrue(waitFor { "playing" in recorder.snapshot() })
+        assertTrue(actual = waitFor { "playing" in recorder.snapshot() })
 
         engine.pause()
-        assertTrue(waitFor { "paused" in recorder.snapshot() }, "never reported paused: ${recorder.snapshot()}")
+        assertTrue(actual = waitFor { "paused" in recorder.snapshot() }, message = "never reported paused: ${recorder.snapshot()}")
     }
 
     /** Proves a `CMTime` survives the ABI as an *argument*, not just as a return. */
     @Test
     fun `seeking moves the position`() = withEngine { engine, recorder ->
-        assertTrue(waitFor { recorder.durationMs >= 0 })
+        assertTrue(actual = waitFor { recorder.durationMs >= 0 })
         val target = recorder.durationMs / 2
 
-        engine.seekTo(target)
+        engine.seekTo(positionMs = target)
 
         assertTrue(
-            waitFor { kotlin.math.abs(engine.currentPositionMs() - target) < 250 },
-            "seek to ${target}ms landed at ${engine.currentPositionMs()}ms",
+            actual = waitFor { kotlin.math.abs(n = engine.currentPositionMs() - target) < 250 },
+            message = "seek to ${target}ms landed at ${engine.currentPositionMs()}ms",
         )
     }
 
@@ -203,36 +210,36 @@ class AvFoundationVideoEngineTest {
      */
     @Test
     fun `reaching the end completes without first reporting a pause`() = withEngine { engine, recorder ->
-        assertTrue(waitFor { recorder.durationMs >= 0 })
+        assertTrue(actual = waitFor { recorder.durationMs >= 0 })
         engine.play()
-        assertTrue(waitFor { "playing" in recorder.snapshot() })
+        assertTrue(actual = waitFor { "playing" in recorder.snapshot() })
 
         assertTrue(
-            waitFor(timeoutMs = 15_000) { "completed" in recorder.snapshot() },
-            "never completed: ${recorder.snapshot()}",
+            actual = waitFor(timeoutMs = 15_000) { "completed" in recorder.snapshot() },
+            message = "never completed: ${recorder.snapshot()}",
         )
 
         val events = recorder.snapshot()
-        val completed = events.indexOf("completed")
-        val playingStarted = events.indexOf("playing")
+        val completed = events.indexOf(element = "completed")
+        val playingStarted = events.indexOf(element = "playing")
         assertFalse(
-            events.subList(playingStarted, completed).contains("paused"),
-            "reported a pause between play and completion: $events",
+            actual = events.subList(fromIndex = playingStarted, toIndex = completed).contains(element = "paused"),
+            message = "reported a pause between play and completion: $events",
         )
     }
 
     @Test
     fun `an unopenable source reports an error`() {
-        if (!isMac) return println("skipped: not macOS")
+        if (!isMac) return println(message = "skipped: not macOS")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
-            assertTrue(engine.setSource(MediaSource.FilePath("/nonexistent/kplayer-missing.mp4")))
+            assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = "/nonexistent/kplayer-missing.mp4")))
             engine.prepare()
 
-            assertTrue(waitFor { recorder.error != null }, "no error for a missing file")
-            assertFalse(recorder.error.isNullOrBlank(), "error message was empty")
+            assertTrue(actual = waitFor { recorder.error != null }, message = "no error for a missing file")
+            assertFalse(actual = recorder.error.isNullOrBlank(), message = "error message was empty")
         } finally {
             engine.release()
             recorder.stop()
@@ -241,14 +248,14 @@ class AvFoundationVideoEngineTest {
 
     @Test
     fun `a blank source is rejected outright`() {
-        if (!isMac) return println("skipped: not macOS")
+        if (!isMac) return println(message = "skipped: not macOS")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
             // false, not an exception and not a silent no-op: the caller turns it
             // into a failure.
-            assertFalse(engine.setSource(MediaSource.Url("")))
+            assertFalse(actual = engine.setSource(source = MediaSource.Url(value = "")))
         } finally {
             engine.release()
             recorder.stop()

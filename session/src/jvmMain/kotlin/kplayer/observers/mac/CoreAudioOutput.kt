@@ -48,31 +48,47 @@ internal object CoreAudioOutput {
      * observer holds the reference in a field for precisely this reason.
      */
     fun interface PropertyListener : Callback {
-        fun invoke(objectId: Int, addressCount: Int, addresses: Pointer?, clientData: Pointer?): Int
+        fun invoke(
+            objectId: Int,
+            addressCount: Int,
+            addresses: Pointer?,
+            clientData: Pointer?,
+        ): Int
     }
 
     /** `AudioObjectPropertyAddress { UInt32 selector; UInt32 scope; UInt32 element; }`. */
-    private fun address(selector: Int, scope: Int): Memory = Memory(12).apply {
+    private fun address(
+        selector: Int,
+        scope: Int,
+    ): Memory = Memory(12).apply {
         setInt(0L, selector)
         setInt(4L, scope)
         setInt(8L, 0) // kAudioObjectPropertyElementMain
     }
 
     /** @return the property's `UInt32` value, or `null` if the object has no such property. */
-    private fun readInt(objectId: Int, selector: Int, scope: Int): Int? {
+    private fun readInt(
+        objectId: Int,
+        selector: Int,
+        scope: Int,
+    ): Int? {
         val target = library ?: return null
         val size = Memory(4).apply { setInt(0L, 4) }
         val out = Memory(4).apply { clear() }
         val status = target.getFunction("AudioObjectGetPropertyData").invokeInt(
-            arrayOf(objectId, address(selector, scope), 0, Pointer.NULL, size, out),
+            arrayOf(objectId, address(selector = selector, scope = scope), 0, Pointer.NULL, size, out),
         )
         return if (status == 0) out.getInt(0) else null
     }
 
-    private fun hasProperty(objectId: Int, selector: Int, scope: Int): Boolean {
+    private fun hasProperty(
+        objectId: Int,
+        selector: Int,
+        scope: Int,
+    ): Boolean {
         val target = library ?: return false
         return target.getFunction("AudioObjectHasProperty")
-            .invokeInt(arrayOf(objectId, address(selector, scope))) != 0
+            .invokeInt(arrayOf(objectId, address(selector = selector, scope = scope))) != 0
     }
 
     /**
@@ -84,17 +100,17 @@ internal object CoreAudioOutput {
      *   change.
      */
     fun currentRoute(): OutputRoute? {
-        val deviceId = readInt(SYSTEM_OBJECT, DEFAULT_OUTPUT_DEVICE, SCOPE_GLOBAL) ?: return null
-        val transport = readInt(deviceId, TRANSPORT_TYPE, SCOPE_GLOBAL) ?: return null
+        val deviceId = readInt(objectId = SYSTEM_OBJECT, selector = DEFAULT_OUTPUT_DEVICE, scope = SCOPE_GLOBAL) ?: return null
+        val transport = readInt(objectId = deviceId, selector = TRANSPORT_TYPE, scope = SCOPE_GLOBAL) ?: return null
         // Absent on most external devices — only the built-in output distinguishes
         // speaker from headphone jack this way — so its absence is normal, not a
         // failure.
-        val dataSource = if (hasProperty(deviceId, DATA_SOURCE, SCOPE_OUTPUT)) {
-            readInt(deviceId, DATA_SOURCE, SCOPE_OUTPUT)
+        val dataSource = if (hasProperty(objectId = deviceId, selector = DATA_SOURCE, scope = SCOPE_OUTPUT)) {
+            readInt(objectId = deviceId, selector = DATA_SOURCE, scope = SCOPE_OUTPUT)
         } else {
             null
         }
-        return OutputRoute(deviceId, transport, dataSource)
+        return OutputRoute(deviceId = deviceId, transportType = transport, dataSource = dataSource)
     }
 
     /**
@@ -108,29 +124,39 @@ internal object CoreAudioOutput {
      * @return the addresses that were successfully registered, to be handed back
      *   to [removeListener]. Empty if nothing could be registered.
      */
-    fun addListener(listener: PropertyListener, deviceId: Int?): List<Pair<Int, Int>> {
+    fun addListener(
+        listener: PropertyListener,
+        deviceId: Int?,
+    ): List<Pair<Int, Int>> {
         val target = library ?: return emptyList()
         val registered = mutableListOf<Pair<Int, Int>>()
 
-        fun register(objectId: Int, selector: Int, scope: Int) {
+        fun register(
+            objectId: Int,
+            selector: Int,
+            scope: Int,
+        ) {
             val status = target.getFunction("AudioObjectAddPropertyListener")
-                .invokeInt(arrayOf(objectId, address(selector, scope), listener, Pointer.NULL))
+                .invokeInt(arrayOf(objectId, address(selector = selector, scope = scope), listener, Pointer.NULL))
             if (status == 0) registered += objectId to selector
         }
 
-        register(SYSTEM_OBJECT, DEFAULT_OUTPUT_DEVICE, SCOPE_GLOBAL)
-        if (deviceId != null && hasProperty(deviceId, DATA_SOURCE, SCOPE_OUTPUT)) {
-            register(deviceId, DATA_SOURCE, SCOPE_OUTPUT)
+        register(objectId = SYSTEM_OBJECT, selector = DEFAULT_OUTPUT_DEVICE, scope = SCOPE_GLOBAL)
+        if (deviceId != null && hasProperty(objectId = deviceId, selector = DATA_SOURCE, scope = SCOPE_OUTPUT)) {
+            register(objectId = deviceId, selector = DATA_SOURCE, scope = SCOPE_OUTPUT)
         }
         return registered
     }
 
-    fun removeListener(listener: PropertyListener, registered: List<Pair<Int, Int>>) {
+    fun removeListener(
+        listener: PropertyListener,
+        registered: List<Pair<Int, Int>>,
+    ) {
         val target = library ?: return
         registered.forEach { (objectId, selector) ->
             val scope = if (selector == DATA_SOURCE) SCOPE_OUTPUT else SCOPE_GLOBAL
             target.getFunction("AudioObjectRemovePropertyListener")
-                .invokeInt(arrayOf(objectId, address(selector, scope), listener, Pointer.NULL))
+                .invokeInt(arrayOf(objectId, address(selector = selector, scope = scope), listener, Pointer.NULL))
         }
     }
 }

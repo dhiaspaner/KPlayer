@@ -13,7 +13,7 @@ internal actual class ReentrantGuard actual constructor() {
     }
 
     actual fun unlock() {
-        check(holds > 0) { "unlock() without a matching lock()" }
+        check(value = holds > 0) { "unlock() without a matching lock()" }
         holds--
     }
 }

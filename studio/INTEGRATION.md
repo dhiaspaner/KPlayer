@@ -24,8 +24,8 @@ All backends expose position, duration, speed, volume, status and a stream of pl
 
 | Host | Entry point |
 | --- | --- |
-| Desktop | Run `./gradlew :studio:runStudio`. The view menu opens the component gallery. `:studio:run` opens directly into the gallery. Install GStreamer with the plugins for the media you want to play for desktop audio and Linux video. |
-| Android | Run `./gradlew :sample:installDebug` and launch **KPlayer Studio**. The second launcher opens the original SDK sample. |
+| Desktop | Run `./gradlew :sample:run`. The `:studio:run` and `:studio:runStudio` tasks also open Studio. The view menu opens the component gallery. Install GStreamer with the plugins for the media you want to play for desktop audio and Linux video. |
+| Android | Run `./gradlew :sample:installDebug` and launch **KPlayer Studio**. The single launcher opens Studio through MainActivity. |
 | iOS | Open `sample/iosApp/iosApp.xcodeproj` and run the `iosApp` scheme. Its build phase embeds the Kotlin framework and Compose resources. |
 | Web | Run `./gradlew :sample:wasmJsBrowserDevelopmentRun`. The default route opens Studio. Append `?legacy` for the original SDK sample. |
 

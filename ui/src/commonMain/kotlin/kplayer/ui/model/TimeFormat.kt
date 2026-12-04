@@ -10,12 +10,14 @@ package kplayer.ui.model
  * SwiftUI, a notification, a log line — renders the same clock from the same
  * rule without pulling in the toolkit.
  */
-fun formatPlaybackTime(millis: Long): String {
+fun formatPlaybackTime(
+    millis: Long,
+): String {
     if (millis <= 0L) return "0:00"
     val totalSeconds = millis / 1000
     val seconds = totalSeconds % 60
     val minutes = (totalSeconds / 60) % 60
     val hours = totalSeconds / 3600
-    val ss = seconds.toString().padStart(2, '0')
-    return if (hours > 0) "$hours:${minutes.toString().padStart(2, '0')}:$ss" else "$minutes:$ss"
+    val ss = seconds.toString().padStart(length = 2, padChar = '0')
+    return if (hours > 0) "$hours:${minutes.toString().padStart(length = 2, padChar = '0')}:$ss" else "$minutes:$ss"
 }

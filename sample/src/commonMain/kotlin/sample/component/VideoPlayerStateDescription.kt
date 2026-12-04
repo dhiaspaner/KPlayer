@@ -22,17 +22,17 @@ fun VideoPlayerStateDescription(
     state: PlaybackState,
 ) {
 
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(value = false) }
 
     ElevatedCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         ListItem(
             headlineContent = {
-                Text("Player State")
+                Text(text = "Player State")
             },
             supportingContent = {
-                Text(state.status.name)
+                Text(text = state.status.name)
             },
             trailingContent = {
 
@@ -46,17 +46,17 @@ fun VideoPlayerStateDescription(
             }
         )
 
-        AnimatedVisibility(expanded) {
+        AnimatedVisibility(visible = expanded) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(all = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(space = 8.dp)
             ) {
-                Text("Status: ${state.status}")
-                Text("Play When Ready: ${state.playWhenReady}")
-                Text("Position: ${state.positionMs} ms")
-                Text("Duration: ${state.durationMs} ms")
-                Text("Source: ${state.source}")
-                Text("Error: ${state.errorMessage ?: "-"}")
+                Text(text = "Status: ${state.status}")
+                Text(text = "Play When Ready: ${state.playWhenReady}")
+                Text(text = "Position: ${state.positionMs} ms")
+                Text(text = "Duration: ${state.durationMs} ms")
+                Text(text = "Source: ${state.source}")
+                Text(text = "Error: ${state.errorMessage ?: "-"}")
             }
         }
     }

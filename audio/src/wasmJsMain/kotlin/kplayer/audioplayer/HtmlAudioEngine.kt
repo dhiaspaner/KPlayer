@@ -29,7 +29,7 @@ internal class HtmlAudioEngine : MediaEngine {
     override val events: Flow<PlaybackEvent> = reporter.events
 
     val audioElement: HTMLAudioElement =
-        (document.createElement("audio") as HTMLAudioElement).apply {
+        (document.createElement(localName = "audio") as HTMLAudioElement).apply {
             preload = "auto"
         }
 
@@ -44,46 +44,78 @@ internal class HtmlAudioEngine : MediaEngine {
 
     // ── Element events → engine events ────────────────────────────────────────
 
-    private val onPlaying: (Event) -> Unit = { reporter.reportPlaying(true) }
+    private var detach: () -> Unit = {}
+    private var sourceReporter = reporter
+    private var pendingSeek: ((Boolean) -> Unit)? = null
+    var transport: kplayer.core.player.BrowserTransport? = null
+    private var playAttempt = 0L
 
-    private val onPause: (Event) -> Unit = {
-        // `pause` also fires immediately before `ended`. Reporting it would read as
-        // a pause and make the player step through Paused on its way to Completed,
-        // so it is swallowed here exactly as ExoPlayer's STATE_ENDED case is.
-        if (!audioElement.ended) reporter.reportPlaying(false)
-    }
+    private fun attach(
+        reporter: MediaEventReporter,
+    ) {
+        val onPlaying: (Event) -> Unit = { if (!audioElement.paused && !audioElement.ended) reporter.reportPlaying(isPlaying = true) }
 
-    private val onWaiting: (Event) -> Unit = { reporter.reportBuffering(true) }
+        val onPause: (Event) -> Unit = {
+            // `pause` also fires immediately before `ended`. Reporting it would read as
+            // a pause and make the player step through Paused on its way to Completed,
+            // so it is swallowed here exactly as ExoPlayer's STATE_ENDED case is.
+            if (audioElement.paused && !audioElement.ended) reporter.reportPlaying(isPlaying = false)
+        }
 
-    private val onCanPlay: (Event) -> Unit = {
-        reporter.reportBuffering(false)
-        reporter.reportReady(durationMs())
-    }
+        val onWaiting: (Event) -> Unit = { if (audioElement.readyState.toInt() < 3) reporter.reportBuffering(isBuffering = true) }
 
-    private val onPlayingBuffered: (Event) -> Unit = { reporter.reportBuffering(false) }
+        val onCanPlay: (Event) -> Unit = {
+            if (audioElement.readyState.toInt() >= 3) {
+                reporter.reportBuffering(isBuffering = false)
+                reporter.reportReady(durationMs = durationMs(), isLive = true.takeIf { audioElement.duration == Double.POSITIVE_INFINITY })
+            }
+        }
 
-    private val onEnded: (Event) -> Unit = {
-        reporter.reportBuffering(false)
-        reporter.reportCompleted()
-    }
+        val onPlayingBuffered: (Event) -> Unit = { reporter.reportBuffering(isBuffering = false) }
 
-    private val onError: (Event) -> Unit = {
-        // The code is the only detail there is: `MediaError.message` is empty in
-        // most browsers and `org.w3c.dom.MediaError` does not even bind it. So the
-        // code is carried through to :core rather than flattened into prose that
-        // would classify as Unknown.
-        reporter.reportError(NativeError.mediaElement(code = audioElement.error?.code?.toInt()))
-    }
+        val onEnded: (Event) -> Unit = {
+            if (audioElement.ended) {
+                reporter.reportBuffering(isBuffering = false)
+                reporter.reportCompleted()
+            }
+        }
 
-    init {
-        with(audioElement) {
-            addEventListener("playing", onPlaying)
-            addEventListener("pause", onPause)
-            addEventListener("waiting", onWaiting)
-            addEventListener("canplay", onCanPlay)
-            addEventListener("canplaythrough", onPlayingBuffered)
-            addEventListener("ended", onEnded)
-            addEventListener("error", onError)
+        val onError: (Event) -> Unit = {
+            // The code is the only detail there is: `MediaError.message` is empty in
+            // most browsers and `org.w3c.dom.MediaError` does not even bind it. So the
+            // code is carried through to :core rather than flattened into prose that
+            // would classify as Unknown.
+            audioElement.error?.let { reporter.reportError(native = NativeError.mediaElement(code = it.code.toInt())) }
+        }
+        val onSeeked: (Event) -> Unit = {
+            if (!audioElement.seeking) {
+                val settled = pendingSeek
+                pendingSeek = null
+                settled?.invoke(true)
+            }
+        }
+
+        with(receiver = audioElement) {
+            addEventListener(type = "seeked", callback = onSeeked)
+            addEventListener(type = "playing", callback = onPlaying)
+            addEventListener(type = "pause", callback = onPause)
+            addEventListener(type = "waiting", callback = onWaiting)
+            addEventListener(type = "canplay", callback = onCanPlay)
+            addEventListener(type = "canplaythrough", callback = onPlayingBuffered)
+            addEventListener(type = "ended", callback = onEnded)
+            addEventListener(type = "error", callback = onError)
+        }
+        detach = {
+            with(receiver = audioElement) {
+                removeEventListener(type = "seeked", callback = onSeeked)
+                removeEventListener(type = "playing", callback = onPlaying)
+                removeEventListener(type = "pause", callback = onPause)
+                removeEventListener(type = "waiting", callback = onWaiting)
+                removeEventListener(type = "canplay", callback = onCanPlay)
+                removeEventListener(type = "canplaythrough", callback = onPlayingBuffered)
+                removeEventListener(type = "ended", callback = onEnded)
+                removeEventListener(type = "error", callback = onError)
+            }
         }
     }
 
@@ -92,7 +124,10 @@ internal class HtmlAudioEngine : MediaEngine {
      * only be a served path or a `blob:` / `data:` URL, since a page cannot read
      * the local filesystem.
      */
-    override fun setSource(source: MediaSource): Boolean {
+    override fun setSource(
+        source: MediaSource,
+        generation: Long,
+    ): Boolean {
         val url = when (source) {
             is MediaSource.Url -> source.value
             is MediaSource.FilePath -> source.path
@@ -100,12 +135,18 @@ internal class HtmlAudioEngine : MediaEngine {
             is MediaSource.Custom -> source.value
         }
         if (url.isBlank()) return false
+        playAttempt++
+        pendingSeek = null
+        detach()
+        sourceReporter = reporter.forGeneration(generation = generation)
+        audioElement.pause()
         audioElement.src = url
         return true
     }
 
     override fun prepare() {
         audioElement.load()
+        attach(reporter = sourceReporter)
     }
 
     /**
@@ -115,45 +156,64 @@ internal class HtmlAudioEngine : MediaEngine {
      */
     @OptIn(ExperimentalWasmJsInterop::class)
     override fun play() {
+        transport?.claim()
+        val attempt = ++playAttempt
+        val target = sourceReporter
         audioElement.play()
             .catch { error ->
-                reporter.reportError(NativeError.rejected(error.toString()))
+                if (attempt == playAttempt) target.reportError(native = NativeError.rejected(description = error.toString()))
                 null
             }
 
     }
 
     override fun pause() {
+        playAttempt++
         audioElement.pause()
     }
 
-    override fun seekTo(positionMs: Long) {
+    override fun seekTo(
+        positionMs: Long,
+    ) {
         audioElement.currentTime = positionMs / 1000.0
     }
 
-    override fun setSpeed(speed: Float) {
+    override fun seekTo(
+        positionMs: Long,
+        settled: (Boolean) -> Unit,
+    ): Boolean {
+        seekTo(positionMs = positionMs)
+        if (!audioElement.seeking) return false
+        pendingSeek = settled
+        return true
+    }
+
+    override fun setSpeed(
+        speed: Float,
+    ) {
         audioElement.playbackRate = speed.toDouble()
     }
 
-    override fun setVolume(volume: Float) {
+    override fun setVolume(
+        volume: Float,
+    ) {
         audioElement.volume = volume.toDouble()
     }
 
     override fun currentPositionMs(): Long = (audioElement.currentTime * 1000.0).toLong()
 
     override fun release() {
-        with(audioElement) {
-            removeEventListener("playing", onPlaying)
-            removeEventListener("pause", onPause)
-            removeEventListener("waiting", onWaiting)
-            removeEventListener("canplay", onCanPlay)
-            removeEventListener("canplaythrough", onPlayingBuffered)
-            removeEventListener("ended", onEnded)
-            removeEventListener("error", onError)
+        transport?.release()
+        transport = null
+        playAttempt++
+        pendingSeek = null
+        detach()
+        reporter.close()
+        with(receiver = audioElement) {
             pause()
             // Dropping src and re-loading is how you make a media element release
             // its network connection and decoder; there is no explicit dispose.
-            removeAttribute("src")
+            removeAttribute(qualifiedName = "src")
             load()
         }
     }

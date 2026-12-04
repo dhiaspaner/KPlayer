@@ -63,9 +63,11 @@ private const val SAMPLE_URL =
  * watch the state machine move.
  */
 @Composable
-fun NormalPlayerScreen(modifier: Modifier = Modifier) {
+fun NormalPlayerScreen(
+    modifier: Modifier = Modifier,
+) {
 
-    val config = remember { MutableStateFlow(InterruptionConfig.MediaPlayerDefault) }
+    val config = remember { MutableStateFlow(value = InterruptionConfig.MediaPlayerDefault) }
     val configState = config.collectAsState()
 
     // The engine itself — no controller wrapper. One call builds the :core /
@@ -85,7 +87,7 @@ fun NormalPlayerScreen(modifier: Modifier = Modifier) {
     // The other half of the truth, and the one PlaybackState cannot carry: whether
     // pixels are actually reaching the screen in TEXTURE mode. Cheap to hold — it
     // polls the latest frame twice a second and watches one StateFlow.
-    val frameDiagnostics = rememberVideoFrameDiagnostics(player)
+    val frameDiagnostics = rememberVideoFrameDiagnostics(player = player)
 
     // Presentation state, hoisted so the bar below can drive the same chrome
     // FlexibleVideoPlayer draws. Pass nothing and the player creates its own.
@@ -98,34 +100,34 @@ fun NormalPlayerScreen(modifier: Modifier = Modifier) {
     // so flipping either of these just rebuilds it on the next recomposition.
     // Render mode is *not* here — it lives on the holder above, so it survives
     // rotation and can be driven from anywhere that can reach `ui`.
-    var nativeSubtitles by remember { mutableStateOf(true) }
-    var nativeControls by remember { mutableStateOf(false) }
+    var nativeSubtitles by remember { mutableStateOf(value = true) }
+    var nativeControls by remember { mutableStateOf(value = false) }
 
     val focusManager = LocalFocusManager.current
 
     var isBlurred by remember {
-        mutableStateOf(false)
+        mutableStateOf(value = false)
     }
 
 
-    val blurModifier = if (isBlurred) Modifier.blur(20.dp) else Modifier
+    val blurModifier = if (isBlurred) Modifier.blur(radius = 20.dp) else Modifier
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .verticalScroll(rememberScrollState())
-            .then(blurModifier)
-            .pointerInput(Unit) {
+            .background(color = Color.Black)
+            .verticalScroll(state = rememberScrollState())
+            .then(other = blurModifier)
+            .pointerInput(key1 = Unit) {
                 detectTapGestures { focusManager.clearFocus() }
             },
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(space = 12.dp),
     ) {
 
         // ── Source selection ──────────────────────────────────────────────────
         // A pasted URL and a file off the device arrive as the same thing: a
         // MediaSource. Nothing below this line knows which one the user chose.
         MediaSourcePicker(
-            onLoad = { source -> player.onAction(PlaybackAction.Load(source)) },
+            onLoad = { source -> player.onAction(action = PlaybackAction.Load(source = source)) },
             initialUrl = SAMPLE_URL,
         )
 
@@ -134,7 +136,7 @@ fun NormalPlayerScreen(modifier: Modifier = Modifier) {
         // that is the whole point of hoisting PlayerUiStateHolder.
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
         ) {
             TinyButton(text = "Scale: ${ui.scalingMode}", onClick = { ui.cycleScalingMode() })
 
@@ -160,7 +162,7 @@ fun NormalPlayerScreen(modifier: Modifier = Modifier) {
         // Everything here is about the native video view, not the chrome.
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
         ) {
             // Worth toggling with the blur checkbox on: DIRECT hands frames to
             // the system compositor, which draws them *over* the Compose scene, so
@@ -212,9 +214,9 @@ fun NormalPlayerScreen(modifier: Modifier = Modifier) {
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
+                                .align(alignment = Alignment.BottomCenter)
                                 .padding(start = 16.dp, end = 16.dp, bottom = 48.dp)
-                                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                .background(color = Color.Black.copy(alpha = 0.55f), shape = RoundedCornerShape(size = 6.dp))
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
@@ -227,34 +229,34 @@ fun NormalPlayerScreen(modifier: Modifier = Modifier) {
         // interceptor placed on it would see both.
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
         ) {
             TinyButton(
                 text = if (playbackState.isPlaying) "Pause" else "Play",
                 onClick = {
                     player.onAction(
-                        if (playbackState.isPlaying) PlaybackAction.Pause else PlaybackAction.Play
+                        action = if (playbackState.isPlaying) PlaybackAction.Pause else PlaybackAction.Play
                     )
                 },
             )
             TinyButton(
                 text = "Stop",
-                onClick = { player.onAction(PlaybackAction.Stop) }
+                onClick = { player.onAction(action = PlaybackAction.Stop) }
             )
         }
 
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
         ) {
 
             TinyButton(
                 text = "-10s",
                 onClick = {
                     player.onAction(
-                        PlaybackAction.SeekTo(
-                            (playbackState.positionMs - 10.seconds.inWholeMilliseconds)
-                                .coerceAtLeast(0)
+                        action = PlaybackAction.SeekTo(
+                            positionMs = (playbackState.positionMs - 10.seconds.inWholeMilliseconds)
+                                .coerceAtLeast(minimumValue = 0)
                         )
                     )
                 },
@@ -264,14 +266,14 @@ fun NormalPlayerScreen(modifier: Modifier = Modifier) {
                 text = "+10s",
                 onClick = {
                     player.onAction(
-                        PlaybackAction.SeekTo(
-                            (playbackState.positionMs + 10.seconds.inWholeMilliseconds)
-                                .coerceAtMost(playbackState.durationMs)
+                        action = PlaybackAction.SeekTo(
+                            positionMs = (playbackState.positionMs + 10.seconds.inWholeMilliseconds)
+                                .coerceAtMost(maximumValue = playbackState.durationMs)
                         )
                     )
                 }
             )
-            TinyButton(text = "Restart", onClick = { player.onAction(PlaybackAction.SeekTo(0)) })
+            TinyButton(text = "Restart", onClick = { player.onAction(action = PlaybackAction.SeekTo(positionMs = 0)) })
         }
 
         HorizontalDivider()
@@ -283,14 +285,14 @@ fun NormalPlayerScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 8.dp),
         )
 
-        VideoPlayerStateDescription(playbackState)
+        VideoPlayerStateDescription(state = playbackState)
 
         // The panel above cannot explain a black TEXTURE surface: a frame that
         // never arrives is not a playback error, so `status` stays Playing and
         // `errorMessage` stays null while nothing is on screen. This one reads the
         // frame path instead — the engine's frameOutputFailure and what the
         // renderer did with the frames it got.
-        FrameOutputDescription(frameDiagnostics)
+        FrameOutputDescription(diagnostics = frameDiagnostics)
 
         PlaybackPolicyAdvancedEditor(
             config = configState.value,

@@ -62,7 +62,7 @@ import org.w3c.dom.get
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-actual fun NativeVideoSurface(
+internal actual fun PlatformVideoSurface(
     player: MediaPlayer<*, *>,
     config: VideoSurfaceConfig,
     modifier: Modifier,
@@ -79,17 +79,17 @@ actual fun NativeVideoSurface(
     // Inert on web: Compose's keepScreenOn has no binding to the Screen Wake Lock
     // API behind it. Applied anyway so all four surfaces carry the request the
     // same way, and so it lights up if a binding lands.
-    val surfaceModifier = modifier.then(keepScreenOnModifier(player, config))
+    val surfaceModifier = modifier.then(other = keepScreenOnModifier(player = player, config = config))
     Box {
         WebElementView(
             factory = { videoElement },
             modifier = surfaceModifier.then(
-                if (belowCanvas) Modifier.drawBehind { drawRect(Color.Transparent, blendMode = BlendMode.Clear) }
+                other = if (belowCanvas) Modifier.drawBehind { drawRect(color = Color.Transparent, blendMode = BlendMode.Clear) }
                 else Modifier
             ),
             update = {
-                videoElement.applyConfig(config)
-                videoElement.setBelowCanvas(belowCanvas)
+                videoElement.applyConfig(config = config)
+                videoElement.setBelowCanvas(belowCanvas = belowCanvas)
             },
             // Detach only. WebVideoPlayer owns the element and outlives this view,
             // so the styling is dropped rather than the element torn down; leaving
@@ -100,7 +100,7 @@ actual fun NativeVideoSurface(
         // `update` can run before Compose has parented the element, and the wrapper
         // it writes to is created by the interop container rather than by us. This
         // re-applies once the element is definitely placed.
-        LaunchedEffect(videoElement, belowCanvas) { videoElement.setBelowCanvas(belowCanvas) }
+        LaunchedEffect(key1 = videoElement, key2 = belowCanvas) { videoElement.setBelowCanvas(belowCanvas = belowCanvas) }
     }
 }
 
@@ -131,14 +131,16 @@ actual fun NativeVideoSurface(
  *    It is left in place when the element goes back on top, since creating a
  *    stacking context around Compose's own canvas changes nothing else.
  */
-private fun HTMLVideoElement.setBelowCanvas(belowCanvas: Boolean) {
+private fun HTMLVideoElement.setBelowCanvas(
+    belowCanvas: Boolean,
+) {
     val wrapper = parentElement as? HTMLElement ?: return
     if (!belowCanvas) {
-        wrapper.style.removeProperty("z-index")
+        wrapper.style.removeProperty(property = "z-index")
         return
     }
-    composeContainerOrNull()?.style?.setProperty("isolation", "isolate")
-    wrapper.style.setProperty("z-index", "-1")
+    composeContainerOrNull()?.style?.setProperty(property = "isolation", value = "isolate")
+    wrapper.style.setProperty(property = "z-index", value = "-1")
 }
 
 /**
@@ -149,7 +151,7 @@ private fun HTMLVideoElement.setBelowCanvas(belowCanvas: Boolean) {
 private fun HTMLVideoElement.composeContainerOrNull(): HTMLElement? {
     var ancestor = parentElement as? HTMLElement
     while (ancestor != null) {
-        if (ancestor.querySelector(":scope > canvas") != null) return ancestor
+        if (ancestor.querySelector(selectors = ":scope > canvas") != null) return ancestor
         ancestor = ancestor.parentElement as? HTMLElement
     }
     return null
@@ -161,20 +163,22 @@ private fun HTMLVideoElement.composeContainerOrNull(): HTMLElement? {
  * Sizing and position are Compose's business — [WebElementView] writes them on
  * every layout pass — so this only sets what layout does not.
  */
-private fun HTMLVideoElement.applyConfig(config: VideoSurfaceConfig) {
+private fun HTMLVideoElement.applyConfig(
+    config: VideoSurfaceConfig,
+) {
     // The element is stretched to the node's bounds, so scaling is object-fit's
     // job: it is the CSS control for how the frame fills a fixed-size box.
-    style.setProperty("object-fit", config.scalingMode.toObjectFit())
+    style.setProperty(property = "object-fit", value = config.scalingMode.toObjectFit())
     // Fills the letterbox bars, and the whole box while idle or buffering —
     // the same job the surface background does on Android and iOS.
-    style.setProperty("background-color", config.backgroundColor.toCssColor())
+    style.setProperty(property = "background-color", value = config.backgroundColor.toCssColor())
 
     // Browser chrome instead of the Compose overlay. FlexibleVideoPlayer drops
     // its own controls and tap layer in this mode, but the Compose canvas is
     // still the topmost element and swallows pointer events by default, so the
     // element has to be made interactive to be usable at all.
     controls = config.showNativeControls
-    style.setProperty("pointer-events", if (config.showNativeControls) "auto" else "none")
+    style.setProperty(property = "pointer-events", value = if (config.showNativeControls) "auto" else "none")
 
     // Captions are the browser's to draw, and the switch is per text track. Only
     // tracks the element knows about are reachable — a <track> child, or an
@@ -195,7 +199,7 @@ private fun HTMLVideoElement.applyConfig(config: VideoSurfaceConfig) {
 private fun HTMLVideoElement.clearLayoutStyles() {
     controls = false
     for (property in listOf("object-fit", "background-color", "pointer-events")) {
-        style.removeProperty(property)
+        style.removeProperty(property = property)
     }
 }
 
@@ -208,7 +212,7 @@ private fun VideoScalingMode.toObjectFit(): String = when (this) {
 
 /** Compose colours are sRGB floats; CSS wants 0-255 channels and a 0-1 alpha. */
 private fun Color.toCssColor(): String {
-    val channel = { value: Float -> (value * 255f + 0.5f).toInt().coerceIn(0, 255) }
+    val channel = { value: Float -> (value * 255f + 0.5f).toInt().coerceIn(minimumValue = 0, maximumValue = 255) }
     return "rgba(${channel(red)}, ${channel(green)}, ${channel(blue)}, $alpha)"
 }
 

@@ -52,7 +52,7 @@ class KeepPlayingThroughDisconnectTest {
         headphonesPolicy = headphonesPolicy,
     )
 
-    private val disconnect = InterruptionEvent.Began(InterruptionCause.HeadphonesDisconnected)
+    private val disconnect = InterruptionEvent.Began(cause = InterruptionCause.HeadphonesDisconnected)
 
     /**
      * The handler's scope dispatches inline, as `Dispatchers.Main.immediate`
@@ -66,10 +66,10 @@ class KeepPlayingThroughDisconnectTest {
         start: FakePlayer.() -> Unit = { loadAndPlay() },
         body: TestScope.(PlaybackInterruptionHandler, FakePlayer) -> Unit,
     ): TestResult = runTest {
-        val player = FakePlayer().also(start)
-        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        val player = FakePlayer().also(block = start)
+        val scope = CoroutineScope(context = UnconfinedTestDispatcher(scheduler = testScheduler))
         val handler = DefaultPlaybackInterruptionHandler(
-            config = MutableStateFlow(config),
+            config = MutableStateFlow(value = config),
             player = player,
             audioSession = FakeAudioSession(),
             scope = scope,
@@ -84,139 +84,139 @@ class KeepPlayingThroughDisconnectTest {
 
     @Test
     fun `a platform pause after an ignored disconnect is undone`() = withHandler { h, player ->
-        h.onEvent(disconnect)
+        h.onEvent(event = disconnect)
         // AVFoundation pausing itself, a moment after the route change.
         player.platformPause()
 
-        assertEquals(PlaybackStatus.Playing, player.state.value.status)
-        assertEquals(2, player.playCallCount) // the initial play, then the recovery
-        assertEquals(0, player.pauseCallCount) // and the library never paused
+        assertEquals(expected = PlaybackStatus.Playing, actual = player.state.value.status)
+        assertEquals(expected = 2, actual = player.playCallCount) // the initial play, then the recovery
+        assertEquals(expected = 0, actual = player.pauseCallCount) // and the library never paused
     }
 
     @Test
     fun `the same holds for Ignore`() =
-        withHandler(ignoringHeadphones(HeadphonesPolicy.Ignore)) { h, player ->
-            h.onEvent(disconnect)
+        withHandler(config = ignoringHeadphones(headphonesPolicy = HeadphonesPolicy.Ignore)) { h, player ->
+            h.onEvent(event = disconnect)
             player.platformPause()
 
-            assertEquals(PlaybackStatus.Playing, player.state.value.status)
-            assertEquals(0, player.pauseCallCount)
+            assertEquals(expected = PlaybackStatus.Playing, actual = player.state.value.status)
+            assertEquals(expected = 0, actual = player.pauseCallCount)
         }
 
     @Test
     fun `nothing is issued on a platform that leaves playback alone`() = withHandler { h, player ->
-        h.onEvent(disconnect)
-        advanceTimeBy(WINDOW_MS + 1)
+        h.onEvent(event = disconnect)
+        advanceTimeBy(delayTimeMillis = WINDOW_MS + 1)
 
         // Android and the web only notify; the window expires having done nothing.
-        assertEquals(1, player.playCallCount)
-        assertEquals(PlaybackStatus.Playing, player.state.value.status)
+        assertEquals(expected = 1, actual = player.playCallCount)
+        assertEquals(expected = PlaybackStatus.Playing, actual = player.state.value.status)
     }
 
     @Test
     fun `a pause arriving after the window is left alone`() = withHandler { h, player ->
-        h.onEvent(disconnect)
-        advanceTimeBy(WINDOW_MS + 1)
+        h.onEvent(event = disconnect)
+        advanceTimeBy(delayTimeMillis = WINDOW_MS + 1)
         // Far too late to be the route change — this is the user pressing Pause.
         player.pause()
 
-        assertEquals(PlaybackStatus.Paused, player.state.value.status)
-        assertEquals(1, player.playCallCount)
+        assertEquals(expected = PlaybackStatus.Paused, actual = player.state.value.status)
+        assertEquals(expected = 1, actual = player.playCallCount)
     }
 
     @Test
     fun `a pause the policy itself asked for is never undone`() =
-        withHandler(ignoringHeadphones(HeadphonesPolicy.PauseAndRequireManualResume)) { h, player ->
-            h.onEvent(disconnect)
-            advanceTimeBy(WINDOW_MS + 1)
+        withHandler(config = ignoringHeadphones(headphonesPolicy = HeadphonesPolicy.PauseAndRequireManualResume)) { h, player ->
+            h.onEvent(event = disconnect)
+            advanceTimeBy(delayTimeMillis = WINDOW_MS + 1)
 
-            assertEquals(PlaybackStatus.Paused, player.state.value.status)
-            assertEquals(1, player.pauseCallCount)
-            assertEquals(1, player.playCallCount)
+            assertEquals(expected = PlaybackStatus.Paused, actual = player.state.value.status)
+            assertEquals(expected = 1, actual = player.pauseCallCount)
+            assertEquals(expected = 1, actual = player.playCallCount)
         }
 
     @Test
     fun `an interruption that outranks the disconnect keeps the player paused`() =
         withHandler { h, player ->
-            h.onEvent(disconnect)
+            h.onEvent(event = disconnect)
             // A call arriving in the same breath as the unplug. Its policy
             // pauses, and that decision has to survive a watch that is looking
             // for precisely this transition.
-            h.onEvent(InterruptionEvent.Began(InterruptionCause.AudioFocusLoss))
-            advanceTimeBy(WINDOW_MS + 1)
+            h.onEvent(event = InterruptionEvent.Began(cause = InterruptionCause.AudioFocusLoss))
+            advanceTimeBy(delayTimeMillis = WINDOW_MS + 1)
 
-            assertEquals(PlaybackStatus.Paused, player.state.value.status)
-            assertEquals(1, player.pauseCallCount)
-            assertEquals(1, player.playCallCount)
+            assertEquals(expected = PlaybackStatus.Paused, actual = player.state.value.status)
+            assertEquals(expected = 1, actual = player.pauseCallCount)
+            assertEquals(expected = 1, actual = player.playCallCount)
 
             // And the interruption that caused the pause still resumes it.
             h.onEvent(
-                InterruptionEvent.Ended(InterruptionCause.AudioFocusLoss, systemAllowsResume = true)
+                event = InterruptionEvent.Ended(cause = InterruptionCause.AudioFocusLoss, systemAllowsResume = true)
             )
-            assertEquals(PlaybackStatus.Playing, player.state.value.status)
+            assertEquals(expected = PlaybackStatus.Playing, actual = player.state.value.status)
         }
 
     @Test
     fun `backgrounding under KeepState is not recovered from`() = withHandler { h, player ->
-        h.onEvent(InterruptionEvent.Began(InterruptionCause.AppBackgrounded))
+        h.onEvent(event = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded))
         // An OS that does not allow background playback stops us. Playing again
         // would be fighting a rule no policy can overrule.
         player.platformPause()
-        advanceTimeBy(WINDOW_MS + 1)
+        advanceTimeBy(delayTimeMillis = WINDOW_MS + 1)
 
-        assertEquals(PlaybackStatus.Paused, player.state.value.status)
-        assertEquals(1, player.playCallCount)
+        assertEquals(expected = PlaybackStatus.Paused, actual = player.state.value.status)
+        assertEquals(expected = 1, actual = player.playCallCount)
     }
 
     @Test
     fun `an ignored focus loss is not recovered from`() =
-        withHandler(ignoringHeadphones(audioFocusPolicy = AudioFocusPolicy.Ignore)) { h, player ->
-            h.onEvent(InterruptionEvent.Began(InterruptionCause.AudioFocusLoss))
+        withHandler(config = ignoringHeadphones(audioFocusPolicy = AudioFocusPolicy.Ignore)) { h, player ->
+            h.onEvent(event = InterruptionEvent.Began(cause = InterruptionCause.AudioFocusLoss))
             // Another app has the output. Playing over it is rude and futile.
             player.platformPause()
-            advanceTimeBy(WINDOW_MS + 1)
+            advanceTimeBy(delayTimeMillis = WINDOW_MS + 1)
 
-            assertEquals(PlaybackStatus.Paused, player.state.value.status)
-            assertEquals(1, player.playCallCount)
+            assertEquals(expected = PlaybackStatus.Paused, actual = player.state.value.status)
+            assertEquals(expected = 1, actual = player.playCallCount)
         }
 
     @Test
     fun `a disconnect while already paused never starts playback`() =
         withHandler(start = { loadAndPause() }) { h, player ->
-            h.onEvent(disconnect)
-            advanceTimeBy(WINDOW_MS + 1)
+            h.onEvent(event = disconnect)
+            advanceTimeBy(delayTimeMillis = WINDOW_MS + 1)
 
-            assertEquals(PlaybackStatus.Paused, player.state.value.status)
-            assertEquals(1, player.playCallCount) // the initial load only
+            assertEquals(expected = PlaybackStatus.Paused, actual = player.state.value.status)
+            assertEquals(expected = 1, actual = player.playCallCount) // the initial load only
         }
 
     @Test
     fun `a disconnect while buffering never starts playback`() =
         withHandler(start = { loadAndBuffer() }) { h, player ->
-            h.onEvent(disconnect)
+            h.onEvent(event = disconnect)
             player.platformPause() // even if the platform moves it to Paused
-            advanceTimeBy(WINDOW_MS + 1)
+            advanceTimeBy(delayTimeMillis = WINDOW_MS + 1)
 
-            assertEquals(PlaybackStatus.Paused, player.state.value.status)
-            assertEquals(0, player.playCallCount)
+            assertEquals(expected = PlaybackStatus.Paused, actual = player.state.value.status)
+            assertEquals(expected = 0, actual = player.playCallCount)
         }
 
     @Test
     fun `without a scope the handler stays synchronous and recovers nothing`() = runTest {
         val player = FakePlayer().also { it.loadAndPlay() }
         val h = DefaultPlaybackInterruptionHandler(
-            config = MutableStateFlow(ignoringHeadphones()),
+            config = MutableStateFlow(value = ignoringHeadphones()),
             player = player,
             audioSession = FakeAudioSession(),
             // No scope: the opt-out every other handler test runs under, and the
             // reason none of them had to change.
         )
 
-        h.onEvent(disconnect)
+        h.onEvent(event = disconnect)
         player.platformPause()
-        advanceTimeBy(WINDOW_MS + 1)
+        advanceTimeBy(delayTimeMillis = WINDOW_MS + 1)
 
-        assertEquals(PlaybackStatus.Paused, player.state.value.status)
-        assertEquals(1, player.playCallCount)
+        assertEquals(expected = PlaybackStatus.Paused, actual = player.state.value.status)
+        assertEquals(expected = 1, actual = player.playCallCount)
     }
 }

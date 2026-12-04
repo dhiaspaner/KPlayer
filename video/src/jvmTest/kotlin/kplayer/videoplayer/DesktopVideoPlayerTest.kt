@@ -29,14 +29,17 @@ class DesktopVideoPlayerTest {
             "/System/Library/Sounds/Submarine.aiff",
             "/System/Library/Sounds/Blow.aiff",
             "/System/Library/Sounds/Ping.aiff",
-        ).map(::File).firstOrNull(File::exists)
+        ).map(transform = ::File).firstOrNull(predicate = File::exists)
 
     private val isMac: Boolean
         get() = System.getProperty("os.name").orEmpty().lowercase().let {
-            it.contains("mac") || it.contains("darwin")
+            it.contains(other = "mac") || it.contains(other = "darwin")
         }
 
-    private fun waitFor(timeoutMs: Long = 10_000, condition: () -> Boolean): Boolean {
+    private fun waitFor(
+        timeoutMs: Long = 10_000,
+        condition: () -> Boolean,
+    ): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (condition()) return true
@@ -45,13 +48,15 @@ class DesktopVideoPlayerTest {
         return false
     }
 
-    private fun withPlayer(body: (DesktopVideoPlayer, MediaSource) -> Unit) {
-        if (!isMac) return println("skipped: not macOS")
-        val file = mediaFile ?: return println("skipped: no system media file found")
+    private fun withPlayer(
+        body: (DesktopVideoPlayer, MediaSource) -> Unit,
+    ) {
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = mediaFile ?: return println(message = "skipped: no system media file found")
 
         val player = DesktopVideoPlayer()
         try {
-            body(player, MediaSource.FilePath(file.absolutePath))
+            body(player, MediaSource.FilePath(path = file.absolutePath))
         } finally {
             player.release()
         }
@@ -59,13 +64,13 @@ class DesktopVideoPlayerTest {
 
     @Test
     fun `the desktop target no longer returns a rejecting stub`() {
-        if (!isMac) return println("skipped: not macOS")
+        if (!isMac) return println(message = "skipped: not macOS")
 
         // The stub this replaced satisfied every call by emitting Rejected. On a
         // machine with AVFoundation, availability must now be true.
         assertTrue(
-            DesktopVideoEngines.isAvailable,
-            "AVFoundation should be available on macOS: ${DesktopVideoEngines.unavailableReason}",
+            actual = DesktopVideoEngines.isAvailable,
+            message = "AVFoundation should be available on macOS: ${DesktopVideoEngines.unavailableReason}",
         )
     }
 
@@ -85,16 +90,16 @@ class DesktopVideoPlayerTest {
      */
     @Test
     fun `the public entry point builds a player without a missing Main dispatcher`() {
-        if (!isMac) return println("skipped: not macOS")
+        if (!isMac) return println(message = "skipped: not macOS")
 
         val player = VideoPlayer(
-            interruptionConfig = MutableStateFlow(InterruptionConfig.MediaPlayerDefault),
+            interruptionConfig = MutableStateFlow(value = InterruptionConfig.MediaPlayerDefault),
             audioSessionMode = AudioSessionMode.Movie,
         )
         try {
             // Reaching here at all is the assertion: build() dispatches its shared
             // config flow on Main.immediate, so a missing dispatcher throws above.
-            assertEquals(PlaybackStatus.Idle, player.state.value.status)
+            assertEquals(expected = PlaybackStatus.Idle, actual = player.state.value.status)
         } finally {
             player.release()
         }
@@ -102,56 +107,56 @@ class DesktopVideoPlayerTest {
 
     @Test
     fun `loading drives the state machine to ready with a duration`() = withPlayer { player, source ->
-        player.load(source)
+        player.load(source = source)
 
         assertTrue(
-            waitFor { player.state.value.durationMs > 0 },
-            "duration never reached the state: ${player.state.value}",
+            actual = waitFor { player.state.value.durationMs > 0 },
+            message = "duration never reached the state: ${player.state.value}",
         )
     }
 
     @Test
     fun `play and pause move the reported status`() = withPlayer { player, source ->
-        player.load(source)
-        assertTrue(waitFor { player.state.value.durationMs > 0 })
+        player.load(source = source)
+        assertTrue(actual = waitFor { player.state.value.durationMs > 0 })
 
         player.play()
         assertTrue(
-            waitFor { player.state.value.status == PlaybackStatus.Playing },
-            "never reached Playing: ${player.state.value.status}",
+            actual = waitFor { player.state.value.status == PlaybackStatus.Playing },
+            message = "never reached Playing: ${player.state.value.status}",
         )
 
         player.pause()
         assertTrue(
-            waitFor { player.state.value.status == PlaybackStatus.Paused },
-            "never reached Paused: ${player.state.value.status}",
+            actual = waitFor { player.state.value.status == PlaybackStatus.Paused },
+            message = "never reached Paused: ${player.state.value.status}",
         )
     }
 
     @Test
     fun `the reported position advances during playback`() = withPlayer { player, source ->
-        player.load(source)
-        assertTrue(waitFor { player.state.value.durationMs > 0 })
+        player.load(source = source)
+        assertTrue(actual = waitFor { player.state.value.durationMs > 0 })
 
         player.play()
         assertTrue(
-            waitFor { player.state.value.positionMs > 100 },
-            "positionMs never advanced past 100: ${player.state.value.positionMs}",
+            actual = waitFor { player.state.value.positionMs > 100 },
+            message = "positionMs never advanced past 100: ${player.state.value.positionMs}",
         )
     }
 
     @Test
     fun `playing to the end reaches Completed and not Paused`() = withPlayer { player, source ->
-        player.load(source)
-        assertTrue(waitFor { player.state.value.durationMs > 0 })
+        player.load(source = source)
+        assertTrue(actual = waitFor { player.state.value.durationMs > 0 })
 
         player.play()
-        assertTrue(waitFor { player.state.value.status == PlaybackStatus.Playing })
+        assertTrue(actual = waitFor { player.state.value.status == PlaybackStatus.Playing })
 
         assertTrue(
-            waitFor(timeoutMs = 20_000) { player.state.value.status == PlaybackStatus.Completed },
-            "never reached Completed: ${player.state.value.status}",
+            actual = waitFor(timeoutMs = 20_000) { player.state.value.status == PlaybackStatus.Completed },
+            message = "never reached Completed: ${player.state.value.status}",
         )
-        assertEquals(PlaybackStatus.Completed, player.state.value.status)
+        assertEquals(expected = PlaybackStatus.Completed, actual = player.state.value.status)
     }
 }

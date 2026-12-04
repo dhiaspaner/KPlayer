@@ -7,7 +7,25 @@ import kplayer.core.state.toDisplayMessage
 /**
  * Public, platform-agnostic playback state exposed to shared code.
  */
+enum class PlaybackActivity { Unknown, Waiting, Advancing, Paused, Ended }
+
+data class PlaybackDetails(
+    val generation: Long = 0,
+    val suppressed: Boolean = false,
+    val nativeSuppressionReason: Int = 0,
+    val activity: PlaybackActivity = PlaybackActivity.Unknown,
+    val buffering: Boolean = false,
+    val preparing: Boolean = false,
+    val pendingSeekMs: Long? = null,
+    val recovering: Boolean = false,
+    /** Null while the engine cannot classify the timeline. Live windows can have finite duration. */
+    val isLive: Boolean? = null,
+    /** Native waiting reason when available, independent of buffer occupancy. */
+    val waitingReason: String? = null,
+)
+
 interface PlaybackState {
+    val details: PlaybackDetails get() = PlaybackDetails()
     val status: PlaybackStatus
     val playWhenReady: Boolean
     val positionMs: Long

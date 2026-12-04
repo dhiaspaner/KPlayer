@@ -3,10 +3,8 @@ package kplayer.videoplayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kplayer.core.MediaPlayer
 import kplayer.core.audio.AudioSessionMode
 import kplayer.core.event.PlaybackEvent
@@ -38,13 +36,13 @@ actual fun VideoPlayer(
     if (DesktopVideoEngines.isAvailable) {
         MediaPlayer {
             player { DesktopVideoPlayer() }
-            interruptionConfig(interruptionConfig)
+            interruptionConfig(config = interruptionConfig)
             // Desktop has no session category to map the mode onto; carried for
             // parity, exactly as DesktopAudioPlayer does.
-            mode(audioSessionMode)
+            mode(mode = audioSessionMode)
         }
     } else {
-        UnavailableVideoPlayer(DesktopVideoEngines.unavailableReason)
+        UnavailableVideoPlayer(reason = DesktopVideoEngines.unavailableReason)
     }
 
 /**
@@ -67,8 +65,8 @@ class DesktopVideoPlayer private constructor(
 ) {
 
     constructor(
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)),
-    ) : this(DesktopVideoEngines.create(), scope)
+        scope: CoroutineScope = CoroutineScope(context = SupervisorJob() + Dispatchers.Default.limitedParallelism(parallelism = 1)),
+    ) : this(desktopEngine = DesktopVideoEngines.create(), scope = scope)
 
     /**
      * The decoded frames, for `:ui`'s desktop surface to draw.
@@ -90,28 +88,40 @@ private class UnavailableVideoPlayer(
 ) : MediaPlayer<MediaSource, VideoPlayerState> {
 
 
-    private val _events = MutableSharedFlow<PlaybackEvent>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+    private val _events = kplayer.core.player.PlaybackEventStream()
 
-    override val events: SharedFlow<PlaybackEvent> = _events.asSharedFlow()
+    override val events: SharedFlow<PlaybackEvent> = _events
     private val machine = VideoPlayerStateMachine()
 
     override val state: StateFlow<VideoPlayerState> = machine.state
 
-    override fun load(source: MediaSource) = reject()
+    override fun load(
+        source: MediaSource,
+    ) = reject()
     override fun play(): Unit = reject()
     override fun pause() = reject()
     override fun stop() = reject()
-    override fun release() = report(PlaybackEvent.ReleaseRequested)
-    override fun seekTo(positionMs: Long) = reject()
-    override fun setPlaybackSpeed(speed: Float) = reject()
-    override fun setVolume(volume: Float) = reject()
+    override fun release() = report(event = PlaybackEvent.ReleaseRequested)
+    override fun seekTo(
+        positionMs: Long,
+    ) = reject()
+    override fun setPlaybackSpeed(
+        speed: Float,
+    ) = reject()
+    override fun setVolume(
+        volume: Float,
+    ) = reject()
 
     private fun reject() {
-        report(PlaybackEvent.Failure(PlaybackError.Unknown(reason)))
+        report(event = PlaybackEvent.Failure(error = PlaybackError.Unknown(message = reason)))
     }
 
-    private fun report(event: PlaybackEvent) {
-        machine.onEvent(event)
-        _events.tryEmit(event)
+    @Synchronized
+    private fun report(
+        event: PlaybackEvent,
+    ) {
+        if (state.value.status == kplayer.core.state.PlaybackStatus.Released) return
+        machine.onEvent(event = event)
+        _events.publish(event = event)
     }
 }

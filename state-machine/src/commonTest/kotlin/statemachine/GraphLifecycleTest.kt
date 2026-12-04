@@ -23,18 +23,18 @@ class GraphLifecycleTest {
         onRedExit: (Event?) -> Unit = {},
         greenDecision: Event? = null,
     ) = graph {
-        initialState(Light.Red)
-        state(Light.Red) {
+        initialState(id = Light.Red)
+        state(id = Light.Red) {
             onEnter { _, trigger -> onRedEnter(trigger) }
             onExit { _, trigger -> onRedExit(trigger) }
-            on<Signal.Go> { transitionTo(Light.Green) }
+            on<Signal.Go> { transitionTo(id = Light.Green) }
         }
-        state(Light.Green) {
+        state(id = Light.Green) {
             greenDecision?.let { decision { _, _ -> it } }
-            on<Signal.Halt> { transitionTo(Light.Red) }
+            on<Signal.Halt> { transitionTo(id = Light.Red) }
         }
-        state(Light.Yellow) {
-            on<Signal.Halt> { transitionTo(Light.Red) }
+        state(id = Light.Yellow) {
+            on<Signal.Halt> { transitionTo(id = Light.Red) }
         }
     }
 
@@ -42,7 +42,7 @@ class GraphLifecycleTest {
     fun `a graph that has not started is Inactive`() {
         val machine = lights()
 
-        assertIs<MachineState.Inactive>(machine.currentState)
+        assertIs<MachineState.Inactive>(value = machine.currentState)
     }
 
     @Test
@@ -50,10 +50,10 @@ class GraphLifecycleTest {
         var entered = false
         val machine = lights(onRedEnter = { entered = true })
 
-        machine.consume(Signal.Go)
+        machine.consume(event = Signal.Go)
 
-        assertIs<MachineState.Inactive>(machine.currentState)
-        assertFalse(entered, "nothing should have been entered before start")
+        assertIs<MachineState.Inactive>(value = machine.currentState)
+        assertFalse(actual = entered, message = "nothing should have been entered before start")
     }
 
     @Test
@@ -64,18 +64,18 @@ class GraphLifecycleTest {
 
         machine.start()
 
-        assertEquals(Light.Red, machine.currentState.id)
-        assertEquals(1, entries)
-        assertEquals(null, trigger, "start has no event behind it")
+        assertEquals(expected = Light.Red, actual = machine.currentState.id)
+        assertEquals(expected = 1, actual = entries)
+        assertEquals(expected = null, actual = trigger, message = "start has no event behind it")
     }
 
     @Test
     fun `start can override the declared initial state`() {
         val machine = lights()
 
-        machine.start(MachineState.Dwelling(Light.Yellow))
+        machine.start(startingState = MachineState.Dwelling(state = Light.Yellow))
 
-        assertEquals(Light.Yellow, machine.currentState.id)
+        assertEquals(expected = Light.Yellow, actual = machine.currentState.id)
     }
 
     @Test
@@ -83,7 +83,7 @@ class GraphLifecycleTest {
         val machine = lights()
 
         assertFailsWith<IllegalArgumentException> {
-            machine.start(MachineState.Traversing(Light.Red to Light.Green))
+            machine.start(startingState = MachineState.Traversing(edge = Light.Red to Light.Green))
         }
     }
 
@@ -95,15 +95,15 @@ class GraphLifecycleTest {
     @Test
     fun `start on an undeclared initial state leaves the machine Inactive`() {
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Green) {
-                on<Signal.Halt> { transitionTo(Light.Yellow) }
+            initialState(id = Light.Red)
+            state(id = Light.Green) {
+                on<Signal.Halt> { transitionTo(id = Light.Yellow) }
             }
         }
 
         machine.start()
 
-        assertIs<MachineState.Inactive>(machine.currentState)
+        assertIs<MachineState.Inactive>(value = machine.currentState)
     }
 
     /**
@@ -115,11 +115,11 @@ class GraphLifecycleTest {
         var exits = 0
         val machine = lights(onRedExit = { exits++ })
 
-        val landed = machine.transitionTo(Light.Green)
+        val landed = machine.transitionTo(state = Light.Green)
 
-        assertEquals(Light.Green, landed)
-        assertEquals(Light.Green, machine.currentState.id)
-        assertEquals(0, exits)
+        assertEquals(expected = Light.Green, actual = landed)
+        assertEquals(expected = Light.Green, actual = machine.currentState.id)
+        assertEquals(expected = 0, actual = exits)
     }
 
     /**
@@ -131,18 +131,18 @@ class GraphLifecycleTest {
         var exits = 0
         val machine = lights(onRedExit = { exits++ }).start()
 
-        machine.transitionTo(Light.Green)
+        machine.transitionTo(state = Light.Green)
 
-        assertEquals(Light.Green, machine.currentState.id)
-        assertEquals(1, exits)
+        assertEquals(expected = Light.Green, actual = machine.currentState.id)
+        assertEquals(expected = 1, actual = exits)
     }
 
     @Test
     fun `transitionTo still refuses a state the graph does not contain even while Inactive`() {
         val machine = lights()
 
-        assertEquals(null, machine.transitionTo(Parity.Even))
-        assertIs<MachineState.Inactive>(machine.currentState)
+        assertEquals(expected = null, actual = machine.transitionTo(state = Parity.Even))
+        assertIs<MachineState.Inactive>(value = machine.currentState)
     }
 
     /**
@@ -154,12 +154,12 @@ class GraphLifecycleTest {
     fun `a decision does not fire on direct entry`() {
         val machine = lights(greenDecision = Signal.Halt)
 
-        machine.transitionTo(Light.Green)
+        machine.transitionTo(state = Light.Green)
 
         assertEquals(
-            Light.Green,
-            machine.currentState.id,
-            "the decision fired on a direct entry and bounced the machine to Red",
+            expected = Light.Green,
+            actual = machine.currentState.id,
+            message = "the decision fired on a direct entry and bounced the machine to Red",
         )
     }
 
@@ -167,12 +167,12 @@ class GraphLifecycleTest {
     fun `a decision does fire when the same node is reached along an edge`() {
         val machine = lights(greenDecision = Signal.Halt).start()
 
-        machine.consume(Signal.Go)
+        machine.consume(event = Signal.Go)
 
         assertEquals(
-            Light.Red,
-            machine.currentState.id,
-            "Green's decision should have fired Halt on arrival",
+            expected = Light.Red,
+            actual = machine.currentState.id,
+            message = "Green's decision should have fired Halt on arrival",
         )
     }
 
@@ -181,17 +181,17 @@ class GraphLifecycleTest {
         val machine = lights().start()
 
         val landed = machine.withTransitionLock {
-            machine.consume(Signal.Go)
+            machine.consume(event = Signal.Go)
             machine.currentState.id
         }
 
-        assertEquals(Light.Green, landed)
+        assertEquals(expected = Light.Green, actual = landed)
     }
 
     @Test
     fun `withTransitionLock returns the block's value`() {
         val machine = lights().start()
 
-        assertTrue(machine.withTransitionLock { true })
+        assertTrue(actual = machine.withTransitionLock { true })
     }
 }

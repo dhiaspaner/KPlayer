@@ -76,10 +76,10 @@ internal fun outputRouteInterruption(
     current: OutputRoute,
 ): InterruptionEvent? = when {
     previous.isExternal && !current.isExternal ->
-        InterruptionEvent.Began(InterruptionCause.HeadphonesDisconnected)
+        InterruptionEvent.Began(cause = InterruptionCause.HeadphonesDisconnected)
 
     !previous.isExternal && current.isExternal ->
-        InterruptionEvent.Ended(InterruptionCause.HeadphonesDisconnected)
+        InterruptionEvent.Ended(cause = InterruptionCause.HeadphonesDisconnected)
 
     else -> null
 }

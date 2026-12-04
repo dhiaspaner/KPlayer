@@ -31,7 +31,7 @@ import kplayer.core.state.PlaybackStatus
 internal fun keepScreenOnModifier(
     player: MediaPlayer<*, *>,
     config: VideoSurfaceConfig,
-): Modifier = if (keepScreenOnRequested(player, config)) Modifier.keepScreenOn() else Modifier
+): Modifier = if (keepScreenOnRequested(player = player, config = config)) Modifier.keepScreenOn() else Modifier
 
 /**
  * Whether the screen should be held awake right now: asked for, and playing.
@@ -49,10 +49,10 @@ private fun keepScreenOnRequested(
     player: MediaPlayer<*, *>,
     config: VideoSurfaceConfig,
 ): Boolean {
-    val playing by remember(player, config.keepScreenOn) {
-        if (!config.keepScreenOn) flowOf(false)
+    val playing by remember(key1 = player, key2 = config.keepScreenOn) {
+        if (!config.keepScreenOn) flowOf(value = false)
         else player.state.map { it.status == PlaybackStatus.Playing }.distinctUntilChanged()
-    }.collectAsState(false)
+    }.collectAsState(initial = false)
 
     return playing
 }

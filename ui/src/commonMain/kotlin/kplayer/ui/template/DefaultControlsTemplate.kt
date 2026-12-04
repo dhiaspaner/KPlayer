@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -44,52 +45,52 @@ import kplayer.core.state.isBuffering
  * provides that `Box` itself, the same way this one does.
  */
 @Composable
-fun PlayerState<*>.DefaultControlsTemplate(modifier: Modifier = Modifier) {
+fun PlayerState<*>.DefaultControlsTemplate(
+    modifier: Modifier = Modifier,
+) {
     val state = this
-    Box(modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
 
         // Top scrim + display options.
         Row(
             modifier = Modifier
-                .align(Alignment.TopCenter)
+                .align(alignment = Alignment.TopCenter)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
+                .background(brush = Brush.verticalGradient(colors = listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ScalingModeButton(state)
+            ScalingModeButton(state = state)
         }
 
-        // Centre: a spinner while buffering, otherwise the play/pause target.
+        PlayPauseButton(state = state, modifier = Modifier.align(alignment = Alignment.Center))
         if (state.playbackState.isBuffering) {
             CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier.align(alignment = Alignment.Center).size(size = 64.dp),
                 color = Color.White,
             )
-        } else {
-            PlayPauseButton(state, modifier = Modifier.align(Alignment.Center))
         }
 
         // Bottom scrim + transport.
         Column(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(alignment = Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
+                .background(brush = Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            TimeSeekBar(state, modifier = Modifier.fillMaxWidth())
+            TimeSeekBar(state = state, modifier = Modifier.fillMaxWidth())
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DurationText(state)
-                Spacer(Modifier.weight(1f))
-                FullscreenButton(state)
+                DurationText(state = state)
+                Spacer(modifier = Modifier.weight(weight = 1f))
+                FullscreenButton(state = state)
             }
         }
 
-        ErrorText(state, modifier = Modifier.align(Alignment.Center))
+        ErrorText(state = state, modifier = Modifier.align(alignment = Alignment.Center))
     }
 }

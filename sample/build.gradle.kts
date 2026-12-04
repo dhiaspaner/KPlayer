@@ -44,33 +44,33 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(project(":studio"))
-            implementation(project(":core"))
-            implementation(project(":video"))
-            implementation(project(":session"))
-            implementation(project(":ui"))
+            implementation(dependencyNotation = project(path = ":studio"))
+            implementation(dependencyNotation = project(path = ":core"))
+            implementation(dependencyNotation = project(path = ":video"))
+            implementation(dependencyNotation = project(path = ":session"))
+            implementation(dependencyNotation = project(path = ":ui"))
 
-            implementation(libs.compose.runtime)
-            implementation(libs.compose.ui)
-            implementation(libs.compose.foundation)
-            implementation(libs.compose.material3)
+            implementation(dependencyNotation = libs.compose.runtime)
+            implementation(dependencyNotation = libs.compose.ui)
+            implementation(dependencyNotation = libs.compose.foundation)
+            implementation(dependencyNotation = libs.compose.material3)
 
             // Local-file picking on all five targets. Sample-only: the library
             // takes a MediaSource and never opens a dialog itself.
-            implementation(libs.filekit.dialogs.compose)
+            implementation(dependencyNotation = libs.filekit.dialogs.compose)
 
 //            implementation(libs.kmpnotifier.local)
 
         }
 
         androidMain.dependencies {
-            implementation(libs.androidx.activity.compose)
+            implementation(dependencyNotation = libs.androidx.activity.compose)
         }
 
         jvmMain.dependencies {
             // The Skia/AWT desktop runtime. Not in the version catalog because the
             // artifact is OS-specific and the Compose plugin resolves it for the host.
-            implementation(compose.desktop.currentOs)
+            implementation(dependencyNotation = compose.desktop.currentOs)
         }
     }
 }
@@ -100,8 +100,8 @@ android {
     }
 
     dependencies {
-        testImplementation(libs.junit)
-        testImplementation(libs.robolectric)
+        testImplementation(dependencyNotation = libs.junit)
+        testImplementation(dependencyNotation = libs.robolectric)
     }
 }
 
@@ -111,7 +111,8 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "kplayer-sample"
+            packageName = "KPlayer Studio"
+            linux { packageName = "kplayer-studio" }
             packageVersion = "1.0.0"
         }
     }

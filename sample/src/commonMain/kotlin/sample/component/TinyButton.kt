@@ -19,7 +19,7 @@ fun TinyButton(
         onClick = onClick,
         modifier = Modifier
             .defaultMinSize(minWidth = 1.dp, minHeight = 1.dp)
-            .height(24.dp),
+            .height(height = 24.dp),
         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
     ) {
         Text(

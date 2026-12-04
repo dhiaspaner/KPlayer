@@ -51,8 +51,8 @@ fun MediaSourcePicker(
     // rememberSaveable, not remember: on Android this survives the rotation and
     // the process death that a long picker round-trip can cause, so a typed URL
     // is not lost while the user is in the file browser.
-    var url by rememberSaveable { mutableStateOf(initialUrl) }
-    var pickedName by rememberSaveable { mutableStateOf<String?>(null) }
+    var url by rememberSaveable { mutableStateOf(value = initialUrl) }
+    var pickedName by rememberSaveable { mutableStateOf<String?>(value = null) }
 
     val focusManager = LocalFocusManager.current
 
@@ -73,20 +73,20 @@ fun MediaSourcePicker(
         if (trimmed.isNotEmpty()) {
             focusManager.clearFocus()
             pickedName = null
-            onLoad(MediaSource.Url(trimmed))
+            onLoad(MediaSource.Url(value = trimmed))
         }
     }
 
     Column(
         modifier = modifier.padding(horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(space = 6.dp),
     ) {
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Media URL", fontSize = 11.sp) },
-            placeholder = { Text("https://…", fontSize = 11.sp) },
+            label = { Text(text = "Media URL", fontSize = 11.sp) },
+            placeholder = { Text(text = "https://…", fontSize = 11.sp) },
             singleLine = true,
             // Go, not Done: the keyboard's action button loads rather than just
             // dismissing, so pasting a URL is paste-then-one-tap on mobile.
@@ -96,9 +96,9 @@ fun MediaSourcePicker(
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
                 cursorColor = Color.White,
-                focusedBorderColor = Color(0xFF6D6DF0),
+                focusedBorderColor = Color(color = 0xFF6D6DF0),
                 unfocusedBorderColor = Color.DarkGray,
-                focusedLabelColor = Color(0xFF9E9EF5),
+                focusedLabelColor = Color(color = 0xFF9E9EF5),
                 unfocusedLabelColor = Color.Gray,
                 focusedPlaceholderColor = Color.Gray,
                 unfocusedPlaceholderColor = Color.Gray,
@@ -106,7 +106,7 @@ fun MediaSourcePicker(
         )
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TinyButton(text = "Load URL", onClick = { loadTypedUrl() })

@@ -29,16 +29,19 @@ class DesktopVideoFrameBitmapTest {
 
     private val videoFile: File? =
         File("/System/Library/Desktop Pictures/.wallpapers/Sonoma")
-            .takeIf(File::isDirectory)
-            ?.listFiles { f: File -> f.name.endsWith(".mov") }
-            ?.minByOrNull(File::length)
+            .takeIf(predicate = File::isDirectory)
+            ?.listFiles { f: File -> f.name.endsWith(suffix = ".mov") }
+            ?.minByOrNull(selector = File::length)
 
     private val isMac: Boolean
         get() = System.getProperty("os.name").orEmpty().lowercase().let {
-            it.contains("mac") || it.contains("darwin")
+            it.contains(other = "mac") || it.contains(other = "darwin")
         }
 
-    private fun waitFor(timeoutMs: Long = 15_000, condition: () -> Boolean): Boolean {
+    private fun waitFor(
+        timeoutMs: Long = 15_000,
+        condition: () -> Boolean,
+    ): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (condition()) return true
@@ -48,23 +51,25 @@ class DesktopVideoFrameBitmapTest {
     }
 
     /** Plays until a frame is decoded, then hands it to [body] as a bitmap. */
-    private fun withFrameBitmap(body: (ImageBitmap) -> Unit) {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+    private fun withFrameBitmap(
+        body: (ImageBitmap) -> Unit,
+    ) {
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val player = DesktopVideoPlayer()
         try {
-            val frameSource = assertNotNull(player.frameSource, "macOS engine should expose frames")
-            frameSource.setFrameOutputEnabled(true)
+            val frameSource = assertNotNull(actual = player.frameSource, message = "macOS engine should expose frames")
+            frameSource.setFrameOutputEnabled(enabled = true)
 
-            player.load(MediaSource.FilePath(file.absolutePath))
-            assertTrue(waitFor { player.state.value.durationMs > 0 }, "never became ready")
+            player.load(source = MediaSource.FilePath(path = file.absolutePath))
+            assertTrue(actual = waitFor { player.state.value.durationMs > 0 }, message = "never became ready")
             player.play()
 
-            assertTrue(waitFor { frameSource.latestFrame() != null }, "no frame was decoded")
-            val frame = assertNotNull(frameSource.latestFrame())
+            assertTrue(actual = waitFor { frameSource.latestFrame() != null }, message = "no frame was decoded")
+            val frame = assertNotNull(actual = frameSource.latestFrame())
 
-            body(assertNotNull(frame.toImageBitmap(), "frame did not convert to a bitmap"))
+            body(assertNotNull(actual = frame.toImageBitmap(), message = "frame did not convert to a bitmap"))
         } finally {
             player.release()
         }
@@ -72,8 +77,8 @@ class DesktopVideoFrameBitmapTest {
 
     @Test
     fun `a decoded frame becomes a bitmap of the same size`() = withFrameBitmap { bitmap ->
-        assertTrue(bitmap.width in 16..8192, "implausible width ${bitmap.width}")
-        assertTrue(bitmap.height in 16..8192, "implausible height ${bitmap.height}")
+        assertTrue(actual = bitmap.width in 16..8192, message = "implausible width ${bitmap.width}")
+        assertTrue(actual = bitmap.height in 16..8192, message = "implausible height ${bitmap.height}")
     }
 
     /**
@@ -87,7 +92,7 @@ class DesktopVideoFrameBitmapTest {
     fun `adjacent rows resemble each other rather than shearing`() = withFrameBitmap { bitmap ->
         val pixels = bitmap.toPixelMap()
         val sampleY = bitmap.height / 2
-        val width = minOf(bitmap.width, 64)
+        val width = minOf(a = bitmap.width, b = 64)
 
         var differing = 0
         for (x in 0 until width) {
@@ -97,8 +102,8 @@ class DesktopVideoFrameBitmapTest {
         // Real video rows are similar but not identical; a sheared image makes
         // essentially every pixel differ from the row below it.
         assertTrue(
-            differing < width,
-            "every sampled pixel differs from the row below — suspect rowBytes vs width",
+            actual = differing < width,
+            message = "every sampled pixel differs from the row below — suspect rowBytes vs width",
         )
     }
 
@@ -106,14 +111,14 @@ class DesktopVideoFrameBitmapTest {
     fun `the bitmap holds an actual picture rather than one flat colour`() = withFrameBitmap { bitmap ->
         val pixels = bitmap.toPixelMap()
         val sampled = buildSet {
-            for (y in 0 until minOf(bitmap.height, 64)) {
-                for (x in 0 until minOf(bitmap.width, 64)) add(pixels[x, y])
+            for (y in 0 until minOf(a = bitmap.height, b = 64)) {
+                for (x in 0 until minOf(a = bitmap.width, b = 64)) add(element = pixels[x, y])
             }
         }
 
         assertTrue(
-            sampled.size > 1,
-            "the sampled region was a single flat colour — suspect the pixel format " +
+            actual = sampled.size > 1,
+            message = "the sampled region was a single flat colour — suspect the pixel format " +
                 "or an unlocked base address",
         )
     }
@@ -129,20 +134,20 @@ class DesktopVideoFrameBitmapTest {
         val colour = pixels[bitmap.width / 2, bitmap.height / 2]
 
         // Video has no transparency; ColorAlphaType.OPAQUE must survive the trip.
-        assertEquals(1f, colour.alpha, "frame pixels should be fully opaque")
+        assertEquals(expected = 1f, actual = colour.alpha, message = "frame pixels should be fully opaque")
 
         // Nothing stronger than a range check is possible without knowing the
         // frame's content, but a channel read from the wrong offset routinely
         // lands outside it.
-        assertTrue(colour.red in 0f..1f && colour.green in 0f..1f && colour.blue in 0f..1f)
+        assertTrue(actual = colour.red in 0f..1f && colour.green in 0f..1f && colour.blue in 0f..1f)
     }
 
     @Test
     fun `desktop exposes the frame rendering strategy`() {
-        if (!isMac) return println("skipped: not macOS")
+        if (!isMac) return println(message = "skipped: not macOS")
         val player = DesktopVideoPlayer()
         try {
-            assertNotNull(player.frameSource)
+            assertNotNull(actual = player.frameSource)
         } finally {
             player.release()
         }
@@ -150,16 +155,16 @@ class DesktopVideoFrameBitmapTest {
 
     @Test
     fun `detaching the surface keeps the frame source available for reattachment`() {
-        if (!isMac) return println("skipped: not macOS")
+        if (!isMac) return println(message = "skipped: not macOS")
         val player = DesktopVideoPlayer()
         try {
-            val frames = assertNotNull(player.frameSource)
-            frames.setFrameOutputEnabled(true)
-            frames.setFrameOutputEnabled(false)
-            assertTrue(frames === player.frameSource)
-            frames.setFrameOutputEnabled(true)
-            assertNull(frames.latestFrame())
-            frames.setFrameOutputEnabled(false)
+            val frames = assertNotNull(actual = player.frameSource)
+            frames.setFrameOutputEnabled(enabled = true)
+            frames.setFrameOutputEnabled(enabled = false)
+            assertTrue(actual = frames === player.frameSource)
+            frames.setFrameOutputEnabled(enabled = true)
+            assertNull(actual = frames.latestFrame())
+            frames.setFrameOutputEnabled(enabled = false)
         } finally {
             player.release()
         }
@@ -167,13 +172,13 @@ class DesktopVideoFrameBitmapTest {
 
     @Test
     fun `a player with no frame source draws nothing rather than failing`() {
-        if (!isMac) return println("skipped: not macOS")
+        if (!isMac) return println(message = "skipped: not macOS")
 
         val player = DesktopVideoPlayer()
         try {
             // Frames are off until asked for, so there is nothing to convert yet —
             // and the surface must render its background instead of throwing.
-            assertNull(assertNotNull(player.frameSource).latestFrame())
+            assertNull(actual = assertNotNull(actual = player.frameSource).latestFrame())
         } finally {
             player.release()
         }

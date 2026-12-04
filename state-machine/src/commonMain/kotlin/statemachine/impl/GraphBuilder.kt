@@ -28,7 +28,7 @@ class GraphBuilder {
     fun build(): Graph {
         return Graph().apply {
             val allNodes = mutableMapOf<State, Node>().apply {
-                states.forEach { putAll(it.allNodes()) }
+                states.forEach { putAll(from = it.allNodes()) }
             }
 
             states.forEach { sb ->
@@ -40,51 +40,64 @@ class GraphBuilder {
                     sb.exit?.let { n.onExit = it }
                 }
             }
-            allNodes.values.forEach { add(it) }
+            allNodes.values.forEach { add(node = it) }
 
             initial?.let {
                 val node = allNodes[initial]
-                node?.let { initialState = MachineState.Dwelling(it) }
+                node?.let { initialState = MachineState.Dwelling(node = it) }
             }
 
-            buildGraphEdges(allNodes)
+            buildGraphEdges(allNodes = allNodes)
         }
     }
 
-    private fun Graph.buildGraphEdges(allNodes: MutableMap<State, Node>) {
+    private fun Graph.buildGraphEdges(
+        allNodes: MutableMap<State, Node>,
+    ) {
         states.forEach { sb ->
             val from = allNodes[sb.id]!!
-            sb.allowed.forEach { add(Edge(from, allNodes[it]!!)) }
-            sb.edges.forEach { add(it.value.build(from, allNodes)) }
+            sb.allowed.forEach { add(edge = Edge(from = from, to = allNodes[it]!!)) }
+            sb.edges.forEach { add(edge = it.value.build(from = from, allNodes = allNodes)) }
             sb.events.forEach { (eventClass, edgeBuilder) ->
-                with(edgeBuilder.build(from, allNodes)) {
-                    add(this)
+                with(receiver = edgeBuilder.build(from = from, allNodes = allNodes)) {
+                    add(edge = this)
                     this.from.edgeTriggers[eventClass] = this
                 }
             }
         }
     }
 
-    fun state(id: State, initBlock: StateBuilder.() -> Unit = {}) {
-        states.add(StateBuilder(id).apply(initBlock))
+    fun state(
+        id: State,
+        initBlock: StateBuilder.() -> Unit = {},
+    ) {
+        states.add(element = StateBuilder(id = id).apply(block = initBlock))
     }
 
-    fun initialState(id: State) {
+    fun initialState(
+        id: State,
+    ) {
         initial = id
     }
 
-    fun onTransition(action: (MachineState) -> Unit) {
-        transitions.add(action)
+    fun onTransition(
+        action: (MachineState) -> Unit,
+    ) {
+        transitions.add(element = action)
     }
 
-    fun onState(action: (State) -> Unit) {
-        stateChanges.add(action)
+    fun onState(
+        action: (State) -> Unit,
+    ) {
+        stateChanges.add(element = action)
     }
 }
 
 @StateBuilderMarker
 @InternalApi
-class StateBuilder(val id: State) {
+class StateBuilder(
+    val id: State,
+) {
     internal val events: MutableMap<kotlin.reflect.KClass<out Event>, EdgeBuilder> = mutableMapOf()
     internal val edges: MutableMap<State, EdgeBuilder> = mutableMapOf()
     internal var enter: StateVisitor? = null
@@ -93,72 +106,105 @@ class StateBuilder(val id: State) {
     internal var eventProducer: ((State, Event?) -> Event?)? = null
 
     @PublishedApi
-    internal fun registerEvent(type: kotlin.reflect.KClass<out Event>, initBlock: EdgeBuilder.() -> Unit) {
-        events[type] = EdgeBuilder().apply(initBlock)
+    internal fun registerEvent(
+        type: kotlin.reflect.KClass<out Event>,
+        initBlock: EdgeBuilder.() -> Unit,
+    ) {
+        events[type] = EdgeBuilder().apply(block = initBlock)
     }
 
-    inline fun <reified T : Event> on(noinline initBlock: EdgeBuilder.() -> Unit) {
-        registerEvent(T::class, initBlock)
+    inline fun <reified T : Event> on(
+        noinline initBlock: EdgeBuilder.() -> Unit,
+    ) {
+        registerEvent(type = T::class, initBlock = initBlock)
     }
 
-    fun <T : Event> on(event: T, initBlock: EdgeBuilder.() -> Unit) {
-        events[event::class] = EdgeBuilder().apply(initBlock)
+    fun <T : Event> on(
+        event: T,
+        initBlock: EdgeBuilder.() -> Unit,
+    ) {
+        events[event::class] = EdgeBuilder().apply(block = initBlock)
     }
 
-    fun <T : State> onTransitionTo(state: T, initBlock: EdgeBuilder.() -> Unit) {
-        edges[state] = EdgeBuilder(state).apply(initBlock)
+    fun <T : State> onTransitionTo(
+        state: T,
+        initBlock: EdgeBuilder.() -> Unit,
+    ) {
+        edges[state] = EdgeBuilder(destination = state).apply(block = initBlock)
     }
 
-    fun decision(producer: (State, Event?) -> Event?) {
+    fun decision(
+        producer: (State, Event?) -> Event?,
+    ) {
         this.eventProducer = producer
     }
 
     internal fun allNodes(): Map<State, Node> = mutableSetOf<Node>().apply {
-        add(Node(id))
-        addAll(allowed.map { Node(it) })
-        addAll(edges.map { Node(it.value.destination!!) })
-        addAll(events.map { Node(it.value.destination!!) })
+        add(element = Node(id = id))
+        addAll(elements = allowed.map { Node(id = it) })
+        addAll(elements = edges.map { Node(id = it.value.destination!!) })
+        addAll(elements = events.map { Node(id = it.value.destination!!) })
     }.associateBy { it.id }
 
-    fun onEnter(action: (State, Event?) -> Unit) {
+    fun onEnter(
+        action: (State, Event?) -> Unit,
+    ) {
         enter = StateVisitor { state, trigger -> action(state, trigger) }
     }
 
-    fun onExit(action: (State, Event?) -> Unit) {
+    fun onExit(
+        action: (State, Event?) -> Unit,
+    ) {
         exit = StateVisitor { state, trigger -> action(state, trigger) }
     }
 
-    fun allows(vararg states: State) {
-        allowed.addAll(states)
+    fun allows(
+        vararg states: State,
+    ) {
+        allowed.addAll(elements = states)
     }
 }
 
 @EdgeBuilderMarker
 @InternalApi
-class EdgeBuilder(var destination: State? = null) {
+class EdgeBuilder(
+    var destination: State? = null,
+) {
     private var enter: EdgeVisitor? = null
     private var exit: EdgeVisitor? = null
     private var transitionAction: EdgeAction = { }
 
-    fun transitionTo(id: State, action: EdgeAction = { }) {
+    fun transitionTo(
+        id: State,
+        action: EdgeAction = { },
+    ) {
         destination = id
         transitionAction = action
     }
 
-    fun execute(action: EdgeAction) {
+    fun execute(
+        action: EdgeAction,
+    ) {
         transitionAction = action
     }
 
-    fun onEnter(action: (Pair<State, State>) -> Unit) {
+    fun onEnter(
+        action: (Pair<State, State>) -> Unit,
+    ) {
         enter = EdgeVisitor { action(it) }
     }
 
-    fun onExit(action: (Pair<State, State>) -> Unit) {
+    fun onExit(
+        action: (Pair<State, State>) -> Unit,
+    ) {
         exit = EdgeVisitor { action(it) }
     }
 
-    internal fun build(from: Node, allNodes: MutableMap<State, Node>): Edge {
-        return Edge(from, allNodes[destination!!]!!).apply {
+    internal fun build(
+        from: Node,
+        allNodes: MutableMap<State, Node>,
+    ): Edge {
+        return Edge(from = from, to = allNodes[destination!!]!!).apply {
             enter?.let { onEnter = it }
             exit?.let { onExit = it }
             action = transitionAction
@@ -166,18 +212,26 @@ class EdgeBuilder(var destination: State? = null) {
     }
 }
 
-internal fun Graph.add(state: State) {
-    nodes.add(Node(state))
+internal fun Graph.add(
+    state: State,
+) {
+    nodes.add(element = Node(id = state))
 }
 
-internal fun Graph.add(node: Node) {
-    nodes.add(node)
+internal fun Graph.add(
+    node: Node,
+) {
+    nodes.add(element = node)
 }
 
-internal fun Graph.add(edge: Pair<State, State>) {
-    edges.add(Edge(Node(edge.first), Node(edge.second)))
+internal fun Graph.add(
+    edge: Pair<State, State>,
+) {
+    edges.add(element = Edge(from = Node(id = edge.first), to = Node(id = edge.second)))
 }
 
-internal fun Graph.add(edge: Edge) {
-    edges.add(edge)
+internal fun Graph.add(
+    edge: Edge,
+) {
+    edges.add(element = edge)
 }

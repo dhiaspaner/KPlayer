@@ -10,7 +10,9 @@ import kplayer.interruption.PlaybackInterruptionHandler
  * route change to the speaker. Browsers also do not pause on unplug, so there is
  * no native behaviour to match.
  */
-actual fun createHardwareObserver(handler: PlaybackInterruptionHandler): HardwareObserver =
+actual fun createHardwareObserver(
+    handler: PlaybackInterruptionHandler,
+): HardwareObserver =
     object : HardwareObserver {
         override fun start() = Unit
         override fun stop() = Unit

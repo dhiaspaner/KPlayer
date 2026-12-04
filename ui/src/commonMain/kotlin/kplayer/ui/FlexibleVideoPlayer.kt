@@ -110,7 +110,7 @@ fun FlexibleVideoPlayer(
     // rather than read from the config: a `setScalingMode` or `setRenderMode` from
     // outside the player must not be undone by the next recomposition passing the
     // original config down again.
-    val effectiveConfig = remember(surfaceConfig, state.uiState.scalingMode, state.uiState.renderMode) {
+    val effectiveConfig = remember(key1 = surfaceConfig, key2 = state.uiState.scalingMode, key3 = state.uiState.renderMode) {
         surfaceConfig.copy(
             scalingMode = state.uiState.scalingMode,
             renderMode = state.uiState.renderMode,
@@ -122,23 +122,23 @@ fun FlexibleVideoPlayer(
     // Skipped under native controls, which run their own hide timer; this one
     // would be toggling a flag nothing reads.
     if (autoHideControls && !surfaceConfig.showNativeControls) {
-        LaunchedEffect(state.uiState.controlsVisible, state.playbackState.isPlaying, state.isScrubbing) {
+        LaunchedEffect(key1 = state.uiState.controlsVisible, key2 = state.playbackState.isPlaying, key3 = state.isScrubbing) {
             if (state.uiState.controlsVisible && state.playbackState.isPlaying && !state.isScrubbing) {
-                delay(autoHideDelayMillis.milliseconds)
+                delay(duration = autoHideDelayMillis.milliseconds)
                 state.hideControls()
             }
         }
     }
 
     Box(
-        modifier
+        modifier = modifier
             .then(
                 // A fixed ratio applied here rather than left to the caller, so
                 // the player has an intrinsic size before any media loads and
                 // the surrounding layout does not jump on the first frame.
-                surfaceConfig.targetAspectRatio?.let { Modifier.aspectRatio(it) } ?: Modifier
+                other = surfaceConfig.targetAspectRatio?.let { Modifier.aspectRatio(ratio = it) } ?: Modifier
             )
-            .background(surfaceConfig.backgroundColor)
+            .background(color = surfaceConfig.backgroundColor)
     ) {
         videoSurface(effectiveConfig)
 
@@ -154,7 +154,7 @@ fun FlexibleVideoPlayer(
 
             // Tap layer sits above the video and content but below the controls:
             // toggles the overlay without a subtitle swallowing the gesture.
-            Box(Modifier.fillMaxSize().noRippleClickable { state.toggleControls() })
+            Box(modifier = Modifier.fillMaxSize().noRippleClickable { state.toggleControls() })
 
             AnimatedVisibility(
                 visible = state.uiState.controlsVisible,
@@ -217,13 +217,13 @@ fun <S : MediaSource> FlexibleVideoPlayer(
         seekInteractionState = seekInteractionState,
         // Remembered so the handler keeps a stable identity instead of
         // allocating a fresh reference on every state emission.
-        onPlaybackAction = remember(player) { player::onAction },
+        onPlaybackAction = remember(key1 = player) { player::onAction },
     )
 
     FlexibleVideoPlayer(
         state = state,
         modifier = modifier,
-        surfaceConfig = surfaceConfig,
+        surfaceConfig = surfaceConfig.copy(showNativeControls = false),
         autoHideControls = autoHideControls,
         autoHideDelayMillis = autoHideDelayMillis,
         videoSurface = { config ->

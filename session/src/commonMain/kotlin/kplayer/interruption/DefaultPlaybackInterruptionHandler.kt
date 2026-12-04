@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kplayer.core.event.PlaybackAction
+import kplayer.core.player.PlaybackSessionControl
 import kplayer.core.MediaPlayer
 import kplayer.core.audio.AudioSession
 import kplayer.core.state.MediaSource
@@ -42,16 +44,96 @@ import kplayer.core.state.isPlaying
  *   unhandled.
  */
 class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
-    private val config: StateFlow<InterruptionConfig> = MutableStateFlow(InterruptionConfig.StrictManualResume),
+    private val config: StateFlow<InterruptionConfig> = MutableStateFlow(value = InterruptionConfig.StrictManualResume),
     private val player: MediaPlayer<MediaSource, S>,
     private val interruptions: InterruptionManager = InterruptionManager(),
     private val audioSession: AudioSession,
-    private val scope: CoroutineScope? = null,
+    private var scope: CoroutineScope? = null,
     private val keepPlayingWindowMs: Long = 500L,
 ) : PlaybackInterruptionHandler {
 
-    /** True if the player was playing when the *current* chain of interruptions began. */
-    private var wasPlayingBeforeChain = false
+    internal val isInterrupted get() = interruptions.active.value.isNotEmpty()
+    internal var acquireOnResume: () -> Boolean = audioSession::reacquire
+    private var wantsResume = false
+    private var systemPermits = true
+    private var revision = 0L
+    private var manualResumeRequired = false
+    internal var dispatchRecovery: ((() -> Unit) -> Unit) = { it() }
+    internal var control: PlaybackSessionControl? = null
+
+    internal fun mayRequestFocusManually(
+        action: PlaybackAction,
+    ) =
+        action == PlaybackAction.Play && InterruptionCause.AudioFocusLoss in interruptions.active.value &&
+            interruptions.active.value.all { it == InterruptionCause.AudioFocusLoss || it == InterruptionCause.HeadphonesDisconnected }
+
+    internal fun focusAcquiredManually() {
+        interruptions.end(cause = InterruptionCause.AudioFocusLoss)
+        if (!isInterrupted) {
+            manualResumeRequired = false
+            control?.suppress(value = false)
+        }
+    }
+
+    internal fun needsAudioSession(
+        action: PlaybackAction,
+    ): Boolean {
+        val active = interruptions.active.value
+        return active.isEmpty() || (action == PlaybackAction.Play &&
+            active == setOf(element = InterruptionCause.HeadphonesDisconnected))
+    }
+
+    internal fun onCommand(
+        action: PlaybackAction,
+    ): PlaybackAction? {
+        when (action) {
+            PlaybackAction.Play -> {
+                // A manual play explicitly accepts the current output route.
+                if (InterruptionCause.HeadphonesDisconnected in interruptions.active.value) {
+                    interruptions.end(cause = InterruptionCause.HeadphonesDisconnected)
+                    if (!isInterrupted) {
+                        manualResumeRequired = false
+                        control?.suppress(value = false)
+                    }
+                }
+                wantsResume = true
+                if (interruptions.active.value.isEmpty() && manualResumeRequired) {
+                    manualResumeRequired = false
+                    control?.suppress(value = false)
+                }
+                if (interruptions.active.value.isNotEmpty() && control == null) return null
+            }
+            PlaybackAction.Stop, PlaybackAction.Pause -> wantsResume = false
+            is PlaybackAction.Load -> wantsResume = player.state.value.playWhenReady
+            is PlaybackAction.SetVolume -> if (volumeBeforeDuck != null) {
+                volumeBeforeDuck = action.volume.coerceIn(minimumValue = 0f, maximumValue = 1f)
+                return null
+            }
+            PlaybackAction.Release, is PlaybackAction.SeekTo, is PlaybackAction.SetPlaybackSpeed -> return action
+        }
+        revision++
+        keepPlayingJob?.cancel()
+        return action
+    }
+
+    internal fun bindScope(
+        owner: CoroutineScope,
+    ) {
+        if (scope != null) scope = owner
+    }
+
+    internal fun focusDenied() {
+        if (player.state.value.source != null) {
+            manualResumeRequired = true
+            control?.suppress(value = true)
+        }
+    }
+
+    internal fun close() {
+        revision++
+        keepPlayingJob?.cancel()
+        control = null
+    }
 
     /** Strictest resume policy seen across the current chain; reset when it clears. */
     private var chainResume = ResumePolicy.Always
@@ -62,10 +144,12 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
     /** The in-flight [keepPlayingThrough] watch, if any. At most one runs at a time. */
     private var keepPlayingJob: Job? = null
 
-    override fun onEvent(event: InterruptionEvent) {
+    override fun onEvent(
+        event: InterruptionEvent,
+    ) {
         when (event) {
-            is InterruptionEvent.Began -> onBegan(event.cause)
-            is InterruptionEvent.Ended -> onEnded(event.cause, event.systemAllowsResume)
+            is InterruptionEvent.Began -> onBegan(cause = event.cause)
+            is InterruptionEvent.Ended -> onEnded(cause = event.cause, systemAllowsResume = event.systemAllowsResume)
             InterruptionEvent.DuckBegan -> onDuckBegan()
             InterruptionEvent.DuckEnded -> onDuckEnded()
         }
@@ -76,19 +160,22 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
         // Ducking lowers volume; it never pauses and never touches the active set.
         if (policy is DuckPolicy.LowerVolume && volumeBeforeDuck == null) {
             volumeBeforeDuck = player.state.value.volume
-            player.setVolume(policy.level)
+            control?.systemVolume(value = policy.level) ?: player.setVolume(volume = policy.level)
         }
     }
 
     private fun onDuckEnded() {
-        volumeBeforeDuck?.let { player.setVolume(it) }
+        volumeBeforeDuck?.let { control?.systemVolume(value = it) ?: player.setVolume(volume = it) }
         volumeBeforeDuck = null
     }
 
-    private fun onBegan(cause: InterruptionCause) {
-        val response = config.value.responseFor(cause)
+    private fun onBegan(
+        cause: InterruptionCause,
+    ) {
+        val response = config.value.responseFor(cause = cause)
+        if (cause in interruptions.active.value) return
         if (!response.pausesPlayback) { // e.g. Ignore / KeepState / ContinuePlayback
-            keepPlayingThrough(cause)
+            keepPlayingThrough(cause = cause)
             return
         }
 
@@ -97,28 +184,42 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
 
         if (interruptions.active.value.isEmpty()) {
             // First interruption of a new chain — capture the intent to restore.
-            wasPlayingBeforeChain = player.isPlaying
+            wantsResume = if (control != null) !manualResumeRequired && player.state.value.playWhenReady &&
+                player.state.value.status !in setOf(PlaybackStatus.Stopped, PlaybackStatus.Completed, PlaybackStatus.Released)
+            else player.isPlaying
+            systemPermits = true
             chainResume = ResumePolicy.Always
         }
-        interruptions.begin(cause)
+        interruptions.begin(cause = cause)
         // Stacked interruptions tighten the chain to the most restrictive policy.
-        chainResume = maxOf(chainResume, response.resume)
+        chainResume = maxOf(a = chainResume, b = response.resume)
 
-        if (player.isPlaying) player.pause()
+        if (control != null) control?.suppress(value = true) else if (player.isPlaying) player.pause()
     }
 
-    private fun onEnded(cause: InterruptionCause, systemAllowsResume: Boolean) {
+    private fun onEnded(
+        cause: InterruptionCause,
+        systemAllowsResume: Boolean,
+    ) {
         if (cause !in interruptions.active.value) return // never began, or already ended
-        interruptions.end(cause)
+        val currentPolicy = config.value.responseFor(cause = cause)
+        if (currentPolicy.pausesPlayback) chainResume = maxOf(a = chainResume, b = currentPolicy.resume)
+        systemPermits = systemPermits && systemAllowsResume
+        interruptions.end(cause = cause)
         if (interruptions.active.value.isNotEmpty()) return // something else still holds us paused
 
-        val resume = wasPlayingBeforeChain && when (chainResume) {
+        val resume = wantsResume && when (chainResume) {
             ResumePolicy.Never -> false
-            ResumePolicy.WhenSystemAllows -> systemAllowsResume
+            ResumePolicy.WhenSystemAllows -> systemPermits
             ResumePolicy.Always -> true
         }
         // Re-acquire audio ownership first; if it's denied, stay paused.
-        if (resume && audioSession.reacquire()) player.play()
+        val acquired = resume && acquireOnResume()
+        manualResumeRequired = wantsResume && !acquired
+        if (control != null) {
+            if (!manualResumeRequired) control?.suppress(value = false, resume = acquired)
+            if (resume && !acquired) control?.denied()
+        } else if (acquired) player.play()
     }
 
     /**
@@ -149,7 +250,9 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
      * never took it away, and re-activating it would add a second glitch to the
      * one the route switch already caused.
      */
-    private fun keepPlayingThrough(cause: InterruptionCause) {
+    private fun keepPlayingThrough(
+        cause: InterruptionCause,
+    ) {
         if (cause != InterruptionCause.HeadphonesDisconnected) return
         val scope = scope ?: return
         // Nothing to hold open — a player that was not playing must not be
@@ -157,14 +260,19 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
         if (!player.isPlaying) return
 
         keepPlayingJob?.cancel()
+        val expectedRevision = revision
         keepPlayingJob = scope.launch {
-            val platformPaused = withTimeoutOrNull(keepPlayingWindowMs) {
+            val platformPaused = withTimeoutOrNull(timeMillis = keepPlayingWindowMs) {
                 player.state.first { it.status == PlaybackStatus.Paused }
             } != null
 
             // Something that *should* hold us paused arrived in the meantime —
             // a call, a backgrounding. That pause outranks this one.
-            if (platformPaused && interruptions.active.value.isEmpty()) player.play()
+            if (platformPaused) dispatchRecovery {
+                if (expectedRevision == revision && interruptions.active.value.isEmpty()) {
+                    control?.resume() ?: player.play()
+                }
+            }
         }
     }
 }

@@ -10,13 +10,15 @@ import androidx.compose.ui.unit.dp
 import designsystem.theme.StudioTheme
 
 @Composable
-fun StudioMark(modifier: Modifier = Modifier) {
+fun StudioMark(
+    modifier: Modifier = Modifier,
+) {
     val c = StudioTheme.colors
-    Canvas(modifier.size(24.dp)) {
+    Canvas(modifier = modifier.size(size = 24.dp)) {
         for (i in 0..2) {
             val x = size.width * (.08f + i * .27f)
-            drawLine(c.primary, Offset(x, size.height * .81f), Offset(x + size.width * .30f, size.height * .19f),
-                size.width * .13f, StrokeCap.Butt)
+            drawLine(color = c.primary, start = Offset(x = x, y = size.height * .81f), end = Offset(x = x + size.width * .30f, y = size.height * .19f),
+                strokeWidth = size.width * .13f, cap = StrokeCap.Butt)
         }
     }
 }

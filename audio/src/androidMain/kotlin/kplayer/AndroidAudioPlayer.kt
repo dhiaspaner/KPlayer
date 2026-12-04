@@ -22,7 +22,7 @@ import kplayer.core.event.PlaybackAction
 class AndroidAudioPlayer private constructor(
     private val exoEngine: ExoAudioEngine,
     scope: CoroutineScope,
-) : EngineMediaPlayer<AudioPlayerState>(exoEngine, AudioPlayerState(), scope) {
+) : EngineMediaPlayer<AudioPlayerState>(engine = exoEngine, initialState = AudioPlayerState(), scope = CoroutineScope(context = scope.coroutineContext + Dispatchers.Main)) {
 
     /**
      * @param scope scope every [PlaybackAction] is dispatched on. Must be
@@ -31,8 +31,8 @@ class AndroidAudioPlayer private constructor(
     constructor(
         context: Context,
         audioSessionMode: AudioSessionMode = AudioSessionMode.Music,
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-    ) : this(ExoAudioEngine(context, audioSessionMode), scope)
+        scope: CoroutineScope = CoroutineScope(context = SupervisorJob() + Dispatchers.Main),
+    ) : this(exoEngine = ExoAudioEngine(context = context, audioSessionMode = audioSessionMode), scope = scope)
 
     /**
      * The engine instance, exposed for integrations that need the real `Player` —

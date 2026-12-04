@@ -31,8 +31,10 @@ import java.util.concurrent.TimeUnit
  * every time you changed window would be broken, and the policy layer is what
  * prevents that.
  */
-actual fun createLifecycleObserver(handler: PlaybackInterruptionHandler): LifecycleObserver =
-    DesktopLifecycleObserver(handler)
+actual fun createLifecycleObserver(
+    handler: PlaybackInterruptionHandler,
+): LifecycleObserver =
+    DesktopLifecycleObserver(handler = handler)
 
 internal class DesktopLifecycleObserver(
     private val handler: PlaybackInterruptionHandler,
@@ -76,13 +78,13 @@ internal class DesktopLifecycleObserver(
     private val listener = AWTEventListener { event ->
         if (event !is WindowEvent) return@AWTEventListener
         when (event.id) {
-            WindowEvent.WINDOW_ACTIVATED -> onWindowActivated(event.window)
+            WindowEvent.WINDOW_ACTIVATED -> onWindowActivated(window = event.window)
 
             WindowEvent.WINDOW_DEACTIVATED,
             // A window that goes away without deactivating first would otherwise
             // leave the app looking permanently foregrounded.
             WindowEvent.WINDOW_CLOSED,
-            -> onWindowDeactivated(event.window)
+            -> onWindowDeactivated(window = event.window)
         }
     }
 
@@ -92,12 +94,20 @@ internal class DesktopLifecycleObserver(
      * programmatically depends on the desktop environment's cooperation and is
      * flaky everywhere.
      */
-    internal fun onWindowActivated(window: Any) {
+    @Synchronized
+    internal fun onWindowActivated(
+        window: Any,
+    ) {
+        if (stopped) return
         activeWindows += window
         scheduleSettle()
     }
 
-    internal fun onWindowDeactivated(window: Any) {
+    @Synchronized
+    internal fun onWindowDeactivated(
+        window: Any,
+    ) {
+        if (stopped) return
         activeWindows -= window
         scheduleSettle()
     }
@@ -107,12 +117,14 @@ internal class DesktopLifecycleObserver(
     }
 
     override fun stop() {
-        stopped = true
+        synchronized(lock = this) {
+            stopped = true
+            pending?.cancel(false)
+            pending = null
+            activeWindows.clear()
+        }
         Toolkit.getDefaultToolkit().removeAWTEventListener(listener)
-        pending?.cancel(false)
-        pending = null
         settleTimer.shutdownNow()
-        activeWindows.clear()
     }
 
     private fun scheduleSettle() {
@@ -126,23 +138,19 @@ internal class DesktopLifecycleObserver(
         }.getOrNull()
     }
 
-    /**
-     * Reports the transition, if there is one.
-     *
-     * Reads [activeWindows] from the timer thread rather than the AWT thread. The
-     * race is benign: a set that changes underneath produces one more settle,
-     * which re-reads and reaches the same answer.
-     */
     private fun settle() {
-        val backgrounded = activeWindows.isEmpty()
-        if (backgrounded == reportedBackgrounded) return
-        reportedBackgrounded = backgrounded
+        val backgrounded = synchronized(lock = this) {
+            val background = activeWindows.isEmpty()
+            if (stopped || background == reportedBackgrounded) return
+            reportedBackgrounded = background
+            background
+        }
 
         handler.onEvent(
-            if (backgrounded) {
-                InterruptionEvent.Began(InterruptionCause.AppBackgrounded)
+            event = if (backgrounded) {
+                InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded)
             } else {
-                InterruptionEvent.Ended(InterruptionCause.AppBackgrounded)
+                InterruptionEvent.Ended(cause = InterruptionCause.AppBackgrounded)
             },
         )
     }

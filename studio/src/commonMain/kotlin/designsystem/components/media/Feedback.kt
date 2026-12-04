@@ -8,35 +8,45 @@ import androidx.compose.ui.unit.Dp
 import designsystem.components.*
 import designsystem.theme.StudioTheme
 
-enum class StudioFeedback(val label: String) {
-    Buffering("Buffering"), Loading("Loading media"), Interrupted("Playback interrupted"),
-    Unavailable("Media unavailable"), Failure("Playback failed"), Completed("Playback completed"), Live("Live playback")
+enum class StudioFeedback(
+    val label: String,
+) {
+    Buffering(label = "Buffering"), Loading(label = "Loading media"), Interrupted(label = "Playback interrupted"),
+    Unavailable(label = "Media unavailable"), Failure(label = "Playback failed"), Completed(label = "Playback completed"), Live(label = "Live playback")
 }
 
 @Immutable
-data class StudioPlaybackFeedbackStyle(val surface: StudioSurfaceStyle, val gap: Dp)
+data class StudioPlaybackFeedbackStyle(
+    val surface: StudioSurfaceStyle,
+    val gap: Dp,
+)
 object StudioPlaybackFeedbackDefaults {
-    @Composable fun standardStyle() = StudioPlaybackFeedbackStyle(StudioSurfaceDefaults.standardStyle(), StudioTheme.spacing.md)
+    @Composable fun standardStyle() = StudioPlaybackFeedbackStyle(surface = StudioSurfaceDefaults.standardStyle(), gap = StudioTheme.spacing.md)
 }
 
 @Composable
-fun StudioPlaybackFeedback(state: StudioFeedback, modifier: Modifier = Modifier, label: String = state.label,
-    message: String? = null, action: (@Composable () -> Unit)? = null,
-    style: StudioPlaybackFeedbackStyle = StudioPlaybackFeedbackDefaults.standardStyle()) {
-    StudioSurface(modifier.fillMaxWidth(), style.surface) {
-        Column(Modifier.padding(style.gap), verticalArrangement = Arrangement.spacedBy(style.gap)) {
-            Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+fun StudioPlaybackFeedback(
+    state: StudioFeedback,
+    modifier: Modifier = Modifier,
+    label: String = state.label,
+    message: String? = null,
+    action: (@Composable () -> Unit)? = null,
+    style: StudioPlaybackFeedbackStyle = StudioPlaybackFeedbackDefaults.standardStyle(),
+) {
+    StudioSurface(modifier = modifier.fillMaxWidth(), style = style.surface) {
+        Column(modifier = Modifier.padding(all = style.gap), verticalArrangement = Arrangement.spacedBy(space = style.gap)) {
+            Box(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                 when (state) {
-                    StudioFeedback.Live -> StudioLiveIndicator { StudioText(label) }
-                    StudioFeedback.Buffering, StudioFeedback.Loading -> StudioPlaybackStatus(label, icon = { StudioLoadingIndicator() })
-                    else -> StudioPlaybackStatus(label, style = StudioPlaybackStatusDefaults.style(when (state) {
+                    StudioFeedback.Live -> StudioLiveIndicator { StudioText(text = label) }
+                    StudioFeedback.Buffering, StudioFeedback.Loading -> StudioPlaybackStatus(label = label, icon = { StudioLoadingIndicator() })
+                    else -> StudioPlaybackStatus(label = label, style = StudioPlaybackStatusDefaults.style(severity = when (state) {
                         StudioFeedback.Failure -> StudioSeverity.Error
                         StudioFeedback.Completed -> StudioSeverity.Success
                         else -> StudioSeverity.Warning
                     }))
                 }
             }
-            message?.let { StudioText(it) }
+            message?.let { StudioText(text = it) }
             action?.invoke()
         }
     }

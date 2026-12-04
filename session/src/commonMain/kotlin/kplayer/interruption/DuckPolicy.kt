@@ -14,5 +14,7 @@ sealed interface DuckPolicy {
      * Lower our volume to [level] (0..1) while ducked, restoring the previous
      * volume when it ends.
      */
-    data class LowerVolume(val level: Float = 0.2f) : DuckPolicy
+    data class LowerVolume(
+        val level: Float = 0.2f,
+    ) : DuckPolicy
 }

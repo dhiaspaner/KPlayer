@@ -15,6 +15,6 @@ import kplayer.core.state.MediaSource
  * exhaustive and a plain path is genuinely a [MediaSource.FilePath].
  */
 actual fun PlatformFile.toMediaSource(): MediaSource = when (val file = androidFile) {
-    is AndroidFile.UriWrapper -> MediaSource.AndroidUriString(file.uri.toString())
-    is AndroidFile.FileWrapper -> MediaSource.FilePath(file.file.absolutePath)
+    is AndroidFile.UriWrapper -> MediaSource.AndroidUriString(value = file.uri.toString())
+    is AndroidFile.FileWrapper -> MediaSource.FilePath(path = file.file.absolutePath)
 }

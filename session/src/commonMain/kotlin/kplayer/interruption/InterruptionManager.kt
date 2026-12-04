@@ -18,10 +18,14 @@ import kotlinx.coroutines.flow.update
  */
 class InterruptionManager {
 
-    private val _active = MutableStateFlow<Set<InterruptionCause>>(emptySet())
+    private val _active = MutableStateFlow<Set<InterruptionCause>>(value = emptySet())
     val active: StateFlow<Set<InterruptionCause>> = _active.asStateFlow()
 
-    fun begin(cause: InterruptionCause) = _active.update { it + cause }
+    fun begin(
+        cause: InterruptionCause,
+    ) = _active.update { it + cause }
 
-    fun end(cause: InterruptionCause) = _active.update { it - cause }
+    fun end(
+        cause: InterruptionCause,
+    ) = _active.update { it - cause }
 }

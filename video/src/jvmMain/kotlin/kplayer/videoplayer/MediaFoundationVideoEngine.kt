@@ -17,7 +17,6 @@ import kplayer.videoplayer.frame.VideoFrame
 import kplayer.videoplayer.frame.VideoFrameSource
 import kplayer.videoplayer.win.MediaEngineNotify
 import kplayer.videoplayer.win.MediaFoundation
-import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
@@ -44,10 +43,17 @@ import java.util.concurrent.TimeUnit
  * translation of `IMFMediaEngine` state into the vocabulary [MediaEngine.events]
  * carries.
  */
-internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, PixelSource {
+internal class MediaFoundationVideoEngine :
+    DesktopPollingEngine<WindowsPlayback>(name = "kplayer-mediafoundation", create = ::WindowsPlayback)
 
-    private val reporter = MediaEventReporter()
-    override val events: Flow<PlaybackEvent> = reporter.events
+internal class WindowsPlayback(
+    private val poller: java.util.concurrent.ScheduledExecutorService,
+) : MediaEngine, VideoFrameSource, PixelSource {
+    private val intake = MediaEventReporter()
+    private var reporter = intake
+    private var pendingReporter = intake
+    private var initialized = false
+    override val events = intake.events
 
     private var engine: Pointer? = null
 
@@ -69,7 +75,7 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
     private var wicBitmapHeight = 0
 
     private val frames = FrameBuffer()
-    private val pump = FramePump(frames, this)
+    private val pump = FramePump(frames = frames, source = this)
     private val failures = FrameOutputFailures()
 
     override val frameOutputFailure: StateFlow<String?> get() = failures.failure
@@ -77,9 +83,6 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
     /** On by default, as on macOS and Linux: there is no native view to hand frames to instead. */
     private var frameOutputEnabled = true
 
-    private val poller = Executors.newSingleThreadScheduledExecutor { runnable ->
-        Thread(runnable, "kplayer-mediafoundation-poll").apply { isDaemon = true }
-    }
     private var pollHandle: ScheduledFuture<*>? = null
     private var framePumpHandle: ScheduledFuture<*>? = null
 
@@ -93,7 +96,10 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
 
     private var volume = 1f
 
-    override fun setSource(source: MediaSource): Boolean {
+    override fun setSource(
+        source: MediaSource,
+        generation: Long,
+    ): Boolean {
         val url = when (source) {
             is MediaSource.Url -> source.value
             is MediaSource.FilePath -> source.path
@@ -103,6 +109,7 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
         if (url.isBlank()) return false
         // Nothing native happens here: the engine is (re)built in prepare(), so a
         // rejected source leaves the current one untouched as the contract asks.
+        pendingReporter = intake.forGeneration(generation = generation)
         pendingUrl = url
         return true
     }
@@ -110,6 +117,7 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
     override fun prepare() {
         val url = pendingUrl ?: return
         teardownEngine()
+        reporter = pendingReporter
 
         reportedReady = false
         reportedCompleted = false
@@ -118,78 +126,89 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
         failures.clear()
 
         // Per-thread, and prepare() is the first native call this engine makes.
-        MediaFoundation.initializeThread()
+        if (!initialized) {
+            MediaFoundation.initializeThread()
+            initialized = true
+        }
 
         val sink = MediaEngineNotify()
-        val created = MediaFoundation.createMediaEngine(sink)
+        val created = MediaFoundation.createMediaEngine(notify = sink)
         if (created == null) {
             // A failed COM creation, not a described playback failure: there is no
             // IMFMediaError to read off an engine that does not exist.
-            reporter.reportEngineFault("Media Foundation could not create a media engine")
+            reporter.reportEngineFault(message = "Media Foundation could not create a media engine")
             return
         }
         notify = sink
         engine = created
 
-        reporter.reportBuffering(true)
+        reporter.reportBuffering(isBuffering = true)
 
-        if (!MediaFoundation.setSource(created, url) || !MediaFoundation.load(created)) {
-            reporter.reportBuffering(false)
+        if (!MediaFoundation.setSource(engine = created, url = url) || !MediaFoundation.load(engine = created)) {
+            reporter.reportBuffering(isBuffering = false)
             // A failed HRESULT on the way in, before the engine has an error code of
             // its own to report. The poll loop below is what reports the described
             // failures, once there is an IMFMediaError to read.
-            reporter.reportEngineFault(PlaybackError.Source("Media Foundation could not open $url"))
+            reporter.reportEngineFault(error = PlaybackError.Source(message = "Media Foundation could not open $url"))
             teardownEngine()
             return
         }
 
-        MediaFoundation.setVolume(created, volume.toDouble())
+        MediaFoundation.setVolume(engine = created, volume = volume.toDouble())
         startPolling()
         startFramePump()
     }
 
     override fun play() {
         val target = engine ?: return
-        MediaFoundation.play(target)
+        MediaFoundation.play(engine = target)
         // Defensively re-applied: every other engine in this codebase re-asserts
         // its speed after starting playback rather than trusting the native side
         // to preserve a non-default rate across the call, and nothing in the
         // Media Foundation docs promises otherwise here.
-        if (speed != 1f) MediaFoundation.setPlaybackRate(target, speed.toDouble())
+        if (speed != 1f) MediaFoundation.setPlaybackRate(engine = target, rate = speed.toDouble())
     }
 
     override fun pause() {
-        engine?.let { MediaFoundation.pause(it) }
+        engine?.let { MediaFoundation.pause(engine = it) }
     }
 
-    override fun seekTo(positionMs: Long) {
+    override fun seekTo(
+        positionMs: Long,
+    ) {
         reportedCompleted = false
-        engine?.let { MediaFoundation.setCurrentTimeSeconds(it, positionMs / 1000.0) }
+        engine?.let { MediaFoundation.setCurrentTimeSeconds(engine = it, seconds = positionMs / 1000.0) }
         // Seeking while paused moves the picture without advancing time, so
         // nothing is "new" and the cheap gate in FramePump would hold the
         // pre-seek frame — see FramePump's doc.
         pump.requestRefresh()
     }
 
-    override fun setSpeed(speed: Float) {
+    override fun setSpeed(
+        speed: Float,
+    ) {
         this.speed = speed
         val target = engine ?: return
-        if (!MediaFoundation.isPaused(target)) {
-            MediaFoundation.setPlaybackRate(target, speed.toDouble())
+        if (!MediaFoundation.isPaused(engine = target)) {
+            MediaFoundation.setPlaybackRate(engine = target, rate = speed.toDouble())
         }
     }
 
-    override fun setVolume(volume: Float) {
+    override fun setVolume(
+        volume: Float,
+    ) {
         this.volume = volume
-        engine?.let { MediaFoundation.setVolume(it, volume.toDouble()) }
+        engine?.let { MediaFoundation.setVolume(engine = it, volume = volume.toDouble()) }
     }
 
     override fun currentPositionMs(): Long =
-        engine?.let { (MediaFoundation.currentTimeSeconds(it) * 1000).toLong().coerceAtLeast(0L) } ?: 0L
+        engine?.let { (MediaFoundation.currentTimeSeconds(engine = it) * 1000).toLong().coerceAtLeast(minimumValue = 0L) } ?: 0L
 
     override fun latestFrame(): VideoFrame? = frames.latest()
 
-    override fun setFrameOutputEnabled(enabled: Boolean) {
+    override fun setFrameOutputEnabled(
+        enabled: Boolean,
+    ) {
         if (enabled == frameOutputEnabled) return
         frameOutputEnabled = enabled
         if (!enabled) {
@@ -201,9 +220,12 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
     override fun release() {
         stopPolling()
         stopFramePump()
-        poller.shutdownNow()
-        teardownEngine()
-        releaseWicFactory()
+        intake.close()
+        kplayer.core.player.closeResources(
+            ::teardownEngine,
+            ::releaseWicFactory,
+            { if (initialized) MediaFoundation.shutdownThread() },
+        )
     }
 
     // ── State polling ─────────────────────────────────────────────────────────
@@ -218,27 +240,27 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
         // Classified exactly as AvFoundationVideoEngine classifies its own poll tick,
         // and as the action boundary classifies a throw: same table, same verdict,
         // and the throwable itself is kept rather than flattened into a string.
-        runCatching { pollOnce() }.onFailure { reporter.reportError(it) }
+        runCatching { pollOnce() }.onFailure { reporter.reportError(cause = it) }
     }
 
     private fun pollOnce() {
         val target = engine ?: return
 
-        val errorCode = MediaFoundation.errorCode(target)
+        val errorCode = MediaFoundation.errorCode(engine = target)
         if (errorCode != MF_MEDIA_ENGINE_ERR_NOERROR) {
             stopPolling()
-            reporter.reportBuffering(false)
+            reporter.reportBuffering(isBuffering = false)
             // The code is Media Foundation's own account of the failure, so it goes
             // to :core to classify rather than being called Source on the way past.
             // MF_MEDIA_ENGINE_ERR is the HTML5 MediaError model, so this ends up
             // with the same verdict the browser engines get for the same condition.
-            reporter.reportError(NativeError.mediaFoundation(errorCode))
+            reporter.reportError(native = NativeError.mediaFoundation(code = errorCode))
             return
         }
 
         if (!reportedReady) {
-            if (MediaFoundation.readyState(target) < MediaFoundation.READY_HAVE_METADATA) return
-            val durationSeconds = MediaFoundation.durationSeconds(target)
+            if (MediaFoundation.readyState(engine = target) < MediaFoundation.READY_HAVE_FUTURE_DATA) return
+            val durationSeconds = MediaFoundation.durationSeconds(engine = target)
             // 0, not NaN or +Inf: unknown and unbounded both mean "no duration",
             // matching onReady's contract for a live stream.
             val durationMs = if (durationSeconds.isFinite() && durationSeconds >= 0) {
@@ -247,28 +269,28 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
                 0L
             }
             reportedReady = true
-            reporter.reportBuffering(false)
-            reporter.reportReady(durationMs)
+            reporter.reportBuffering(isBuffering = false)
+            reporter.reportReady(durationMs = durationMs, isLive = true.takeIf { durationSeconds == Double.POSITIVE_INFINITY })
         }
 
-        if (!reportedCompleted && MediaFoundation.isEnded(target)) {
+        if (!reportedCompleted && MediaFoundation.isEnded(engine = target)) {
             reportedCompleted = true
             lastPlaying = false
             reporter.reportCompleted()
             return
         }
 
-        val playing = !MediaFoundation.isPaused(target)
+        val playing = !MediaFoundation.isPaused(engine = target)
         // Waiting for data while trying to play is buffering; the same condition
         // while paused is not — a paused player is supposed to have nothing new.
-        val buffering = playing && MediaFoundation.readyState(target) < MediaFoundation.READY_HAVE_FUTURE_DATA
+        val buffering = playing && MediaFoundation.readyState(engine = target) < MediaFoundation.READY_HAVE_FUTURE_DATA
         if (buffering != lastBuffering) {
             lastBuffering = buffering
-            reporter.reportBuffering(buffering)
+            reporter.reportBuffering(isBuffering = buffering)
         }
-        if (playing != lastPlaying) {
+        if (!buffering && playing != lastPlaying) {
             lastPlaying = playing
-            reporter.reportPlaying(playing)
+            reporter.reportPlaying(isPlaying = playing)
         }
     }
 
@@ -300,7 +322,7 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
      * see [AvFoundationVideoEngine.pumpFrame], which this mirrors exactly.
      */
     private fun pumpFrame() {
-        runCatching { pump.tick() }.onFailure { failures.report("${it::class.simpleName}: ${it.message}") }
+        runCatching { pump.tick() }.onFailure { failures.report(reason = "${it::class.simpleName}: ${it.message}") }
     }
 
     // ── PixelSource: the platform half of the shared pump ────────────────────
@@ -308,17 +330,17 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
     override fun ensureAttached(): Boolean {
         val target = engine ?: return false
         if (!frameOutputEnabled) return false
-        if (!MediaFoundation.hasVideo(target)) return false
+        if (!MediaFoundation.hasVideo(engine = target)) return false
 
-        val size = MediaFoundation.nativeVideoSize(target) ?: return false
+        val size = MediaFoundation.nativeVideoSize(engine = target) ?: return false
         val (width, height) = size[0] to size[1]
         if (wicBitmap != null && width == wicBitmapWidth && height == wicBitmapHeight) return true
 
         releaseWicBitmap()
         val factory = wicFactory ?: MediaFoundation.createWicFactory()?.also { wicFactory = it }
-        val bitmap = factory?.let { MediaFoundation.createBitmap(it, width, height) }
+        val bitmap = factory?.let { MediaFoundation.createBitmap(factory = it, width = width, height = height) }
         if (bitmap == null) {
-            failures.report("Media Foundation could not create a WIC destination bitmap")
+            failures.report(reason = "Media Foundation could not create a WIC destination bitmap")
             return false
         }
         wicBitmap = bitmap
@@ -329,45 +351,47 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
 
     override fun hasNewFrame(): Boolean {
         val target = engine ?: return false
-        return MediaFoundation.onVideoStreamTick(target)
+        return MediaFoundation.onVideoStreamTick(engine = target)
     }
 
-    override fun publishCurrentFrame(into: FrameBuffer): Boolean {
+    override fun publishCurrentFrame(
+        into: FrameBuffer,
+    ): Boolean {
         val target = engine ?: return false
         val bitmap = wicBitmap ?: return false
 
-        if (!MediaFoundation.transferVideoFrame(target, bitmap, wicBitmapWidth, wicBitmapHeight)) return false
+        if (!MediaFoundation.transferVideoFrame(engine = target, destination = bitmap, width = wicBitmapWidth, height = wicBitmapHeight)) return false
 
-        val lock = MediaFoundation.lockBitmapForReading(bitmap) ?: run {
-            failures.report("Media Foundation could not lock the WIC bitmap for reading")
+        val lock = MediaFoundation.lockBitmapForReading(bitmap = bitmap) ?: run {
+            failures.report(reason = "Media Foundation could not lock the WIC bitmap for reading")
             return false
         }
         return try {
-            val stride = MediaFoundation.lockStride(lock)
-            val data = MediaFoundation.lockDataPointer(lock)
+            val stride = MediaFoundation.lockStride(lock = lock)
+            val data = MediaFoundation.lockDataPointer(lock = lock)
             if (stride <= 0 || data == null) {
-                failures.report("Media Foundation returned an empty WIC bitmap lock")
+                failures.report(reason = "Media Foundation returned an empty WIC bitmap lock")
                 return false
             }
             val (pointer, availableBytes) = data
-            into.publish(wicBitmapWidth, wicBitmapHeight, stride) { destination ->
-                pointer.read(0, destination, 0, minOf(destination.size, availableBytes))
+            into.publish(width = wicBitmapWidth, height = wicBitmapHeight, rowBytes = stride) { destination ->
+                pointer.read(0, destination, 0, minOf(a = destination.size, b = availableBytes))
             }
             true
         } finally {
-            MediaFoundation.release(lock)
+            MediaFoundation.release(comObject = lock)
         }
     }
 
     private fun releaseWicBitmap() {
-        wicBitmap?.let { MediaFoundation.release(it) }
+        wicBitmap?.let { MediaFoundation.release(comObject = it) }
         wicBitmap = null
         wicBitmapWidth = 0
         wicBitmapHeight = 0
     }
 
     private fun releaseWicFactory() {
-        wicFactory?.let { MediaFoundation.release(it) }
+        wicFactory?.let { MediaFoundation.release(comObject = it) }
         wicFactory = null
     }
 
@@ -377,7 +401,7 @@ internal class MediaFoundationVideoEngine : MediaEngine, VideoFrameSource, Pixel
         pump.reset()
         releaseWicBitmap()
         frames.clear()
-        engine?.let { MediaFoundation.shutdown(it) }
+        engine?.let { MediaFoundation.shutdown(engine = it) }
         engine = null
         notify = null
     }

@@ -10,8 +10,10 @@ import kplayer.interruption.InterruptionCause
 import kplayer.interruption.InterruptionEvent
 import kplayer.interruption.PlaybackInterruptionHandler
 
-actual fun createHardwareObserver(handler: PlaybackInterruptionHandler): HardwareObserver =
-    AndroidHardwareObserver(handler)
+actual fun createHardwareObserver(
+    handler: PlaybackInterruptionHandler,
+): HardwareObserver =
+    AndroidHardwareObserver(handler = handler)
 
 internal class AndroidHardwareObserver(
     private val handler: PlaybackInterruptionHandler,
@@ -21,12 +23,15 @@ internal class AndroidHardwareObserver(
 
     override fun start() {
         receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
+            override fun onReceive(
+                ctx: Context?,
+                intent: Intent?,
+            ) {
                 // Android has no matching "becoming available" broadcast, so this
                 // interruption only ever begins (mirrors prior behavior — no
                 // auto-resume on reconnect on Android).
                 if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-                    handler.onEvent(InterruptionEvent.Began(InterruptionCause.HeadphonesDisconnected))
+                    handler.onEvent(event = InterruptionEvent.Began(cause = InterruptionCause.HeadphonesDisconnected))
             }
         }.also {
             appContext.registerReceiver(

@@ -8,10 +8,20 @@ import kplayer.core.audio.AudioSessionConfig
 
 class AudioSessionCoordinator(
     private val session: AudioSession,
-    private val config: StateFlow<AudioSessionConfig>,
+    private val config: () -> AudioSessionConfig,
 ) {
+    constructor(
+        session: AudioSession,
+        config: StateFlow<AudioSessionConfig>,
+    ) : this(session = session, config = { config.value })
+
     val interruptions: Flow<AudioInterruption> = session.interruptions
-    fun acquire(): Boolean = session.acquire(config.value)
+    val allowsManualReacquisition get() = session.allowsManualReacquisition
+    fun acquire(): Boolean = session.acquire(config = config())
+
+    fun close() {
+        try { release() } finally { session.dispose() }
+    }
 
     fun release() = session.release()
 }

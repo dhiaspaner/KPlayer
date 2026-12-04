@@ -12,28 +12,30 @@ import sample.SampleApp
 import studio.StudioApplication
 import studio.StudioPlayback
 
-private fun browserFullscreen(value: Boolean): Unit = js("""{
+private fun browserFullscreen(
+    value: Boolean,
+): Unit = js(code = """{
     const element = document.documentElement;
     if (value) element.requestFullscreen?.()?.catch(() => {});
     else if (document.fullscreenElement) document.exitFullscreen?.()?.catch(() => {});
 }""")
-private fun isFullscreen(): Boolean = js("!!document.fullscreenElement")
+private fun isFullscreen(): Boolean = js(code = "!!document.fullscreenElement")
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     if (window.location.search == "?legacy") {
-        ComposeViewport(document.body!!) { SampleApp() }
+        ComposeViewport(viewportContainer = document.body!!) { SampleApp() }
     } else {
         val owner = StudioPlayback()
-        window.addEventListener("beforeunload", { owner.close() })
-        ComposeViewport(document.body!!) {
-            var fullscreen by remember { mutableStateOf(isFullscreen()) }
-            DisposableEffect(Unit) {
+        window.addEventListener(type = "beforeunload", callback = { owner.close() })
+        ComposeViewport(viewportContainer = document.body!!) {
+            var fullscreen by remember { mutableStateOf(value = isFullscreen()) }
+            DisposableEffect(key1 = Unit) {
                 val changed: (Event) -> Unit = { fullscreen = isFullscreen() }
-                document.addEventListener("fullscreenchange", changed)
-                onDispose { document.removeEventListener("fullscreenchange", changed) }
+                document.addEventListener(type = "fullscreenchange", callback = changed)
+                onDispose { document.removeEventListener(type = "fullscreenchange", callback = changed) }
             }
-            StudioApplication(owner, onFullscreen = ::browserFullscreen, hostFullscreen = fullscreen)
+            StudioApplication(playback = owner, onFullscreen = ::browserFullscreen, hostFullscreen = fullscreen)
         }
     }
 }
