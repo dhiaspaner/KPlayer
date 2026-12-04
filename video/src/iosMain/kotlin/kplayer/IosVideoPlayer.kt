@@ -32,18 +32,20 @@ class IosVideoPlayer private constructor(
 ) : EngineMediaPlayer<VideoPlayerState>(
     engine = avEngine,
     initialState = VideoPlayerState(),
-    scope = scope,
+    scope = CoroutineScope(context = scope.coroutineContext + Dispatchers.Main),
     reduceCustom = VideoCueReducer,
     onLoad = VideoOnLoad,
 ) {
+
+    val surfaces get() = avEngine.surfaces
 
     /**
      * @param scope scope every [PlaybackAction] is dispatched on. Must be
      *   main-thread bound — `AVPlayer` mutation off the main thread is undefined.
      */
     constructor(
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-    ) : this(AvVideoEngine(), scope)
+        scope: CoroutineScope = CoroutineScope(context = SupervisorJob() + Dispatchers.Main),
+    ) : this(avEngine = AvVideoEngine(), scope = scope)
 
     /**
      * The engine instance, exposed **only** so a Compose `AVPlayerLayer` can attach

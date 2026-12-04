@@ -30,7 +30,7 @@ kotlin {
         withHostTestBuilder {}.configure {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
-        }
+        }.configure { instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
 
         compilations.configureEach {
             compilerOptions.configure {
@@ -54,7 +54,7 @@ kotlin {
         compilations["main"].cinterops {
             create("audiokvo") {
                 defFile(
-                    project.file(
+                    file = project.file(
                         "src/nativeInterop/cinterop/nskeyvalueobserving.def"
                     )
                 )
@@ -67,7 +67,7 @@ kotlin {
             // api, not implementation: MediaPlayer, MediaSource and PlaybackState
             // appear in this module's public signatures (AudioPlayer(),
             // AbstractAudioPlayer), so consumers need them on the compile classpath.
-            api(project(":core"))
+            api(dependencyNotation = project(path = ":core"))
 
             // api as well, and for the same reason: AudioPlayer() takes an
             // InterruptionConfig and an AudioSessionMode and returns the
@@ -75,25 +75,30 @@ kotlin {
             // line alone would suffice — both are named because both are used
             // directly, and a reader should not have to know which module holds
             // which type.
-            api(project(":session"))
+            api(dependencyNotation = project(path = ":session"))
 
-            implementation(project(":state-machine"))
+            implementation(dependencyNotation = project(path = ":state-machine"))
 
             // api: AudioPlayer exposes StateFlow / SharedFlow in its public signature.
-            api(libs.kotlin.coroutines.core)
+            api(dependencyNotation = libs.kotlin.coroutines.core)
         }
 
         androidMain.dependencies {
-            implementation(libs.media3.exoplayer)
+            implementation(dependencyNotation = libs.media3.exoplayer)
+        }
+
+        getByName("androidDeviceTest").dependencies {
+            implementation(dependencyNotation = "androidx.test:runner:1.7.0")
+            implementation(dependencyNotation = "androidx.test.ext:junit:1.3.0")
         }
 
         jvmMain.dependencies {
-            implementation(libs.gstreamer)
+            implementation(dependencyNotation = libs.gstreamer)
         }
 
         commonTest.dependencies {
-            implementation(libs.kotlin.test)
-            implementation(libs.kotlin.coroutines.test)
+            implementation(dependencyNotation = libs.kotlin.test)
+            implementation(dependencyNotation = libs.kotlin.coroutines.test)
         }
     }
 }
@@ -101,7 +106,7 @@ kotlin {
 mavenPublishing {
     publishToMavenCentral()
     signAllPublications()
-    coordinates(group.toString(), "audio", version.toString())
+    coordinates(groupId = group.toString(), artifactId = "audio", version = version.toString())
 
     pom {
         name = "kplayer-audio"

@@ -15,4 +15,4 @@ import org.w3c.dom.url.URL
  * would call `URL.revokeObjectURL` once the player is done with the source.
  */
 actual fun PlatformFile.toMediaSource(): MediaSource =
-    MediaSource.Url(URL.createObjectURL(file))
+    MediaSource.Url(value = URL.createObjectURL(blob = file))

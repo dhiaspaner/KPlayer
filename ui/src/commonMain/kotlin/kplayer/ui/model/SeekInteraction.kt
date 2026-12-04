@@ -52,18 +52,22 @@ data class SeekInteraction(
     val isScrubbing: Boolean get() = dragPositionMs != null
 
     /** The drag target, then the pending target, then the engine's own position. */
-    fun displayPosition(enginePositionMs: Long): Long =
+    fun displayPosition(
+        enginePositionMs: Long,
+    ): Long =
         dragPositionMs ?: pendingSeekMs ?: enginePositionMs
 
-    fun onDrag(positionMs: Long): SeekInteraction = copy(dragPositionMs = positionMs)
+    fun onDrag(
+        positionMs: Long,
+    ): SeekInteraction = copy(dragPositionMs = positionMs)
 
     /**
      * Commits the drag: the resulting state, plus the one position to seek to —
      * or `null` when no drag was in progress.
      */
     fun onDragEnd(): SeekCommit = when (val target = dragPositionMs) {
-        null -> SeekCommit(this, null)
-        else -> SeekCommit(SeekInteraction(dragPositionMs = null, pendingSeekMs = target), target)
+        null -> SeekCommit(state = this, seekToMs = null)
+        else -> SeekCommit(state = SeekInteraction(dragPositionMs = null, pendingSeekMs = target), seekToMs = target)
     }
 
     /**
@@ -75,7 +79,7 @@ data class SeekInteraction(
         toleranceMs: Long = SeekInteractionDefaults.SETTLE_TOLERANCE_MS,
     ): Boolean {
         val target = pendingSeekMs ?: return false
-        return abs(enginePositionMs - target) <= toleranceMs
+        return abs(n = enginePositionMs - target) <= toleranceMs
     }
 
     /** Hands the thumb back to the engine. */

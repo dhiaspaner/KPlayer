@@ -15,10 +15,10 @@ dokka {
 }
 
 dependencies {
-    dokka(project(":core"))
-    dokka(project(":session"))
-    dokka(project(":audio"))
-    dokka(project(":video"))
-    dokka(project(":state-machine"))
-    dokka(project(":ui"))
+    dokka(dependencyNotation = project(path = ":core"))
+    dokka(dependencyNotation = project(path = ":session"))
+    dokka(dependencyNotation = project(path = ":audio"))
+    dokka(dependencyNotation = project(path = ":video"))
+    dokka(dependencyNotation = project(path = ":state-machine"))
+    dokka(dependencyNotation = project(path = ":ui"))
 }

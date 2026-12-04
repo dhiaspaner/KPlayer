@@ -48,32 +48,32 @@ fun PlayerState<*>.ReelsControlsTemplate(
     actions: @Composable () -> Unit = {},
 ) {
     val state = this
-    Box(modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
 
         // Right-hand action rail.
         Column(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
+                .align(alignment = Alignment.CenterEnd)
                 .padding(end = 12.dp, bottom = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(space = 18.dp),
         ) {
             actions()
 
             // Compact play/pause, matching the rail's button size.
-            PlayPauseButton(state, size = 44.dp, background = Color.Black.copy(alpha = 0.28f))
+            PlayPauseButton(state = state, size = 44.dp, background = Color.Black.copy(alpha = 0.28f))
 
-            ScalingModeButton(state, size = 28.dp)
+            ScalingModeButton(state = state, size = 28.dp)
 
-            FullscreenButton(state, size = 28.dp)
+            FullscreenButton(state = state, size = 28.dp)
         }
 
         // Elapsed time, bottom-left — Reels-style layouts show time compactly and
         // omit the total, since clips are short.
         DurationText(
-            state,
+            state = state,
             modifier = Modifier
-                .align(Alignment.BottomStart)
+                .align(alignment = Alignment.BottomStart)
                 .padding(start = 16.dp, bottom = 20.dp),
             showDuration = false,
         )
@@ -82,23 +82,23 @@ fun PlayerState<*>.ReelsControlsTemplate(
         // seek bar — draggable, and it drives the same scrub lifecycle.
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(alignment = Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp),
         ) {
-            TimeSeekBar(state, modifier = Modifier.fillMaxWidth())
+            TimeSeekBar(state = state, modifier = Modifier.fillMaxWidth())
         }
 
         // Buffering hint, kept subtle so it does not interrupt a scroll feed.
         if (state.playbackState.isBuffering) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(36.dp)
-                    .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+                    .align(alignment = Alignment.Center)
+                    .size(size = 36.dp)
+                    .background(color = Color.Black.copy(alpha = 0.35f), shape = CircleShape),
             )
         }
 
-        ErrorText(state, modifier = Modifier.align(Alignment.Center))
+        ErrorText(state = state, modifier = Modifier.align(alignment = Alignment.Center))
     }
 }

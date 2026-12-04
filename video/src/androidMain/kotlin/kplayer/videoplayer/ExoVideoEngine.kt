@@ -28,43 +28,59 @@ import kplayer.core.state.NativeError
  * All the sequencing lives in `EngineMediaPlayer`; this file is only the translation
  * of media3's vocabulary into the one [MediaEngine.events] carries.
  */
-internal class ExoVideoEngine(context: Context) : MediaEngine {
+internal class ExoVideoEngine(
+    context: Context,
+    mode: kplayer.core.audio.AudioSessionMode,
+) : MediaEngine {
+
+    val surfaces = kplayer.core.player.SurfaceAttachments()
+    init {
+        check(value = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { "Create the player on the main Looper" }
+    }
 
     private val reporter = MediaEventReporter()
     override val events: Flow<PlaybackEvent> = reporter.events
 
-    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
+    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
+        .setLooper(android.os.Looper.getMainLooper())
+        .setAudioAttributes(exoPlayerAudioAttributesFor(mode = mode), false)
+        .build()
 
-    private val playerListener = object : Player.Listener {
+    private var playerListener: Player.Listener? = null
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            when {
-                isPlaying -> reporter.reportPlaying(true)
-                exoPlayer.playbackState == Player.STATE_ENDED -> Unit
-                else -> reporter.reportPlaying(false)
+    private fun listener(
+        item: MediaItem,
+        reporter: MediaEventReporter,
+    ) = object : Player.Listener {
+        override fun onEvents(
+            player: Player,
+            events: Player.Events,
+        ) {
+            if (player.currentMediaItem !== item && player.currentMediaItem?.mediaId != item.mediaId) return
+            if (events.contains(Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED)) {
+                reporter.report(event = PlaybackEvent.NativeSuppressionChanged(reason = player.playbackSuppressionReason))
             }
-        }
-
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            when (playbackState) {
-                Player.STATE_BUFFERING -> reporter.reportBuffering(true)
-
+            if (!events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_IS_PLAYING_CHANGED,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED)) return
+            when (player.playbackState) {
+                Player.STATE_BUFFERING -> reporter.reportBuffering(isBuffering = true)
                 Player.STATE_READY -> {
-                    reporter.reportBuffering(false)
-                    reporter.reportReady(exoPlayer.duration.takeIf { it != C.TIME_UNSET } ?: 0L)
+                    reporter.reportBuffering(isBuffering = false)
+                    reporter.reportReady(durationMs = player.duration.takeUnless { it == C.TIME_UNSET } ?: 0L, isLive = player.isCurrentMediaItemLive)
+                    if (player.isPlaying || !player.playWhenReady ||
+                        player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                        reporter.reportPlaying(isPlaying = player.isPlaying)
+                    }
                 }
-
-                Player.STATE_ENDED -> {
-                    reporter.reportBuffering(false)
-                    reporter.reportCompleted()
-                }
-
+                Player.STATE_ENDED -> reporter.reportCompleted()
                 Player.STATE_IDLE -> Unit
             }
         }
 
-        override fun onPlayerError(error: PlaybackException) {
-            reporter.reportError(error.toNativeError())
+        override fun onPlayerError(
+            error: PlaybackException,
+        ) {
+            reporter.reportError(native = error.toNativeError())
         }
 
         /**
@@ -76,22 +92,27 @@ internal class ExoVideoEngine(context: Context) : MediaEngine {
          * without touching track selection. Contrast iOS, where routing cues to code
          * *replaces* native rendering and so has to be chosen up front.
          */
-        override fun onCues(cueGroup: CueGroup) {
+        override fun onCues(
+            cueGroup: CueGroup,
+        ) {
             val text = cueGroup.cues
                 .mapNotNull { it.text?.toString() }
                 .filter { it.isNotBlank() }
-                .joinToString("\n")
-            reporter.report(PlaybackEvent.SubtitleCueChanged(text.takeIf { it.isNotEmpty() }))
+                .joinToString(separator = "\n")
+            reporter.report(event = PlaybackEvent.SubtitleCueChanged(text = text.takeIf { it.isNotEmpty() }))
         }
     }
 
-    init {
-        exoPlayer.addListener(playerListener)
-    }
-
-    override fun setSource(source: MediaSource): Boolean {
+    override fun setSource(
+        source: MediaSource,
+        generation: Long,
+    ): Boolean {
         val uri = source.toAndroidUri() ?: return false
-        exoPlayer.setMediaItem(MediaItem.fromUri(uri))
+        playerListener?.let(block = exoPlayer::removeListener)
+        exoPlayer.pause()
+        val item = MediaItem.Builder().setUri(uri).setMediaId(generation.toString()).build()
+        exoPlayer.setMediaItem(item)
+        playerListener = listener(item = item, reporter = reporter.forGeneration(generation = generation)).also(block = exoPlayer::addListener)
         return true
     }
 
@@ -101,22 +122,31 @@ internal class ExoVideoEngine(context: Context) : MediaEngine {
 
     override fun pause() = exoPlayer.pause()
 
-    override fun seekTo(positionMs: Long) = exoPlayer.seekTo(positionMs)
+    override fun seekTo(
+        positionMs: Long,
+    ) = exoPlayer.seekTo(positionMs)
 
-    override fun setSpeed(speed: Float) {
+    override fun setSpeed(
+        speed: Float,
+    ) {
         exoPlayer.playbackParameters = PlaybackParameters(speed)
     }
 
-    override fun setVolume(volume: Float) {
+    override fun setVolume(
+        volume: Float,
+    ) {
         exoPlayer.volume = volume
     }
 
     override fun currentPositionMs(): Long = exoPlayer.currentPosition
 
     override fun release() {
-        exoPlayer.removeListener(playerListener)
-        exoPlayer.clearMediaItems()
-        exoPlayer.release()
+        kplayer.core.player.closeResources(
+            surfaces::close,
+            reporter::close,
+            { playerListener?.let(block = exoPlayer::removeListener) },
+            exoPlayer::release,
+        )
     }
 }
 

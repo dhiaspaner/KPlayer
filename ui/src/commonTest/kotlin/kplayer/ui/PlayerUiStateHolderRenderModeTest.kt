@@ -30,14 +30,14 @@ class PlayerUiStateHolderRenderModeTest {
     @Test
     fun `every default defers to the one configured mode`() {
         assertEquals(
-            VideoRenderMode.Default,
-            PlayerUiStateHolder().renderMode,
-            "the holder's constructor must not carry its own default",
+            expected = VideoRenderMode.Default,
+            actual = PlayerUiStateHolder().renderMode,
+            message = "the holder's constructor must not carry its own default",
         )
         assertEquals(
-            VideoRenderMode.Default,
-            VideoSurfaceConfig().renderMode,
-            "the surface config must not carry its own default",
+            expected = VideoRenderMode.Default,
+            actual = VideoSurfaceConfig().renderMode,
+            message = "the surface config must not carry its own default",
         )
     }
 
@@ -47,27 +47,27 @@ class PlayerUiStateHolderRenderModeTest {
      */
     @Test
     fun `the legacy restore path uses the configured default`() {
-        val restored = with(PlayerUiStateHolder.Saver) {
-            restore(listOf(VideoScalingMode.CROP.ordinal, false, true))
+        val restored = with(receiver = PlayerUiStateHolder.Saver) {
+            restore(value = listOf(VideoScalingMode.CROP.ordinal, false, true))
         }
 
-        assertEquals(VideoRenderMode.Default, assertNotNull(restored).renderMode)
+        assertEquals(expected = VideoRenderMode.Default, actual = assertNotNull(actual = restored).renderMode)
     }
 
     @Test
     fun `the initial value is honoured`() {
         val holder = PlayerUiStateHolder(renderMode = VideoRenderMode.TEXTURE)
 
-        assertEquals(VideoRenderMode.TEXTURE, holder.renderMode)
+        assertEquals(expected = VideoRenderMode.TEXTURE, actual = holder.renderMode)
     }
 
     @Test
     fun `setting the mode takes effect`() {
         val holder = PlayerUiStateHolder(renderMode = VideoRenderMode.DIRECT)
 
-        holder.setRenderMode(VideoRenderMode.TEXTURE)
+        holder.setRenderMode(mode = VideoRenderMode.TEXTURE)
 
-        assertEquals(VideoRenderMode.TEXTURE, holder.renderMode)
+        assertEquals(expected = VideoRenderMode.TEXTURE, actual = holder.renderMode)
     }
 
     @Test
@@ -77,23 +77,23 @@ class PlayerUiStateHolderRenderModeTest {
         val holder = PlayerUiStateHolder(renderMode = VideoRenderMode.DIRECT)
 
         holder.toggleRenderMode()
-        assertEquals(VideoRenderMode.TEXTURE, holder.renderMode)
+        assertEquals(expected = VideoRenderMode.TEXTURE, actual = holder.renderMode)
 
         holder.toggleRenderMode()
-        assertEquals(VideoRenderMode.DIRECT, holder.renderMode)
+        assertEquals(expected = VideoRenderMode.DIRECT, actual = holder.renderMode)
     }
 
     @Test
     fun `render mode is independent of the other chrome state`() {
         val holder = PlayerUiStateHolder(renderMode = VideoRenderMode.DIRECT)
 
-        holder.setRenderMode(VideoRenderMode.TEXTURE)
+        holder.setRenderMode(mode = VideoRenderMode.TEXTURE)
 
         // Changing how frames are drawn must not disturb scaling, controls or
         // fullscreen — they are separate decisions that happen to share a holder.
-        assertEquals(VideoScalingMode.FIT, holder.scalingMode)
-        assertEquals(true, holder.controlsVisible)
-        assertEquals(false, holder.isFullscreen)
+        assertEquals(expected = VideoScalingMode.FIT, actual = holder.scalingMode)
+        assertEquals(expected = true, actual = holder.controlsVisible)
+        assertEquals(expected = false, actual = holder.isFullscreen)
     }
 
     @Test
@@ -105,12 +105,12 @@ class PlayerUiStateHolderRenderModeTest {
             renderMode = VideoRenderMode.TEXTURE,
         )
 
-        val restored = assertNotNull(saveAndRestore(holder))
+        val restored = assertNotNull(actual = saveAndRestore(holder = holder))
 
-        assertEquals(VideoRenderMode.TEXTURE, restored.renderMode)
-        assertEquals(VideoScalingMode.CROP, restored.scalingMode)
-        assertEquals(false, restored.controlsVisible)
-        assertEquals(true, restored.isFullscreen)
+        assertEquals(expected = VideoRenderMode.TEXTURE, actual = restored.renderMode)
+        assertEquals(expected = VideoScalingMode.CROP, actual = restored.scalingMode)
+        assertEquals(expected = false, actual = restored.controlsVisible)
+        assertEquals(expected = true, actual = restored.isFullscreen)
     }
 
     /**
@@ -121,21 +121,25 @@ class PlayerUiStateHolderRenderModeTest {
     @Test
     fun `a state saved before render mode existed still restores`() {
         @Suppress("UNCHECKED_CAST")
-        val restored = with(PlayerUiStateHolder.Saver) {
-            restore(listOf(VideoScalingMode.CROP.ordinal, false, true))
+        val restored = with(receiver = PlayerUiStateHolder.Saver) {
+            restore(value = listOf(VideoScalingMode.CROP.ordinal, false, true))
         }
 
-        assertEquals(VideoRenderMode.Default, assertNotNull(restored).renderMode)
-        assertEquals(VideoScalingMode.CROP, restored.scalingMode)
+        assertEquals(expected = VideoRenderMode.Default, actual = assertNotNull(actual = restored).renderMode)
+        assertEquals(expected = VideoScalingMode.CROP, actual = restored.scalingMode)
     }
 
-    private fun saveAndRestore(holder: PlayerUiStateHolder): PlayerUiStateHolder? {
+    private fun saveAndRestore(
+        holder: PlayerUiStateHolder,
+    ): PlayerUiStateHolder? {
         val saver = PlayerUiStateHolder.Saver
-        val saved = with(saver) {
+        val saved = with(receiver = saver) {
             object : androidx.compose.runtime.saveable.SaverScope {
-                override fun canBeSaved(value: Any) = true
-            }.save(holder)
+                override fun canBeSaved(
+                    value: Any,
+                ) = true
+            }.save(value = holder)
         }
-        return saver.restore(assertNotNull(saved))
+        return saver.restore(value = assertNotNull(actual = saved))
     }
 }

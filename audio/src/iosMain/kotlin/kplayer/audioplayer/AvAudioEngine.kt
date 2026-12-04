@@ -11,6 +11,8 @@ import kplayer.core.state.MediaSource
 import kplayer.core.state.NativeError
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerItem
+import platform.AVFoundation.AVPlayerItemAccessLogEvent
+import platform.AVFoundation.accessLog
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
 import platform.AVFoundation.AVPlayerItemStatusFailed
 import platform.AVFoundation.AVPlayerItemStatusReadyToPlay
@@ -19,6 +21,7 @@ import platform.AVFoundation.currentTime
 import platform.AVFoundation.duration
 import platform.AVFoundation.pause
 import platform.AVFoundation.play
+import platform.AVFoundation.reasonForWaitingToPlay
 import platform.AVFoundation.rate
 import platform.AVFoundation.replaceCurrentItemWithPlayerItem
 import platform.AVFoundation.seekToTime
@@ -65,63 +68,68 @@ internal class AvAudioEngine : MediaEngine {
      */
     private var playbackSpeed: Float = 1f
 
-    private val rateObserver = AudioRateObserver { rate ->
-        reporter.reportPlaying(rate > 0f)
-    }
+    private var removeObservation: () -> Unit = {}
 
-    private val itemStatusObserver = AudioItemStatusObserver { status ->
-        when (status) {
-            AVPlayerItemStatusReadyToPlay -> {
-                val item = observedItem ?: avPlayer.currentItem
-                val seconds = item?.let { CMTimeGetSeconds(it.duration) } ?: 0.0
-                val durationMs =
-                    if (seconds.isNaN() || seconds.isInfinite()) 0L
-                    else (seconds * 1000.0).toLong()
-                reporter.reportReady(durationMs)
-            }
-
-            AVPlayerItemStatusFailed -> {
-                val item = observedItem ?: avPlayer.currentItem
-                // avError tolerates a null NSError: an item can reach `failed` with
-                // `error` still unset, and :core turns that into Unknown rather than
-                // this engine having to decide what a silent failure means.
-                NSLog("AvAudioEngine: AVPlayerItem failed: ${item?.error?.localizedDescription}")
-                reporter.reportError(NativeError.avError(item?.error))
-            }
-
-            else -> Unit
-        }
-    }
-
-    private val bufferingObserver = AudioBufferingObserver { likelyToKeepUp ->
-        reporter.reportBuffering(!likelyToKeepUp)
-    }
-
-    init {
-        avPlayer.addObserver(
-            rateObserver,
-            forKeyPath = "rate",
-            options = NSKeyValueObservingOptionNew,
-            context = null,
-        )
-    }
-
-    override fun setSource(source: MediaSource): Boolean {
+    override fun setSource(
+        source: MediaSource,
+        generation: Long,
+    ): Boolean {
         val url = source.toIosUrl() ?: return false
 
         removeItemObservers()
+        avPlayer.pause()
+        val sink = reporter.forGeneration(generation = generation)
 
         val item = AVPlayerItem(uRL = url)
         observedItem = item
 
+        val itemStatusObserver = AudioItemStatusObserver { status ->
+            when (status) {
+                AVPlayerItemStatusReadyToPlay -> {
+                    val seconds = CMTimeGetSeconds(time = item.duration)
+                    val playbackType = (item.accessLog()?.events?.lastOrNull() as? AVPlayerItemAccessLogEvent)?.playbackType
+                    val live = when (playbackType) {
+                        "LIVE" -> true
+                        "VOD", "FILE" -> false
+                        else -> false.takeIf { url.scheme == "file" }
+                    }
+                    sink.reportReady(durationMs = if (seconds.isFinite()) (seconds * 1000).toLong() else 0, isLive = live)
+                }
+                AVPlayerItemStatusFailed -> sink.reportError(native = NativeError.avError(error = item.error))
+                else -> Unit
+            }
+        }
+        val bufferingObserver = AudioBufferingObserver { likely -> sink.reportBuffering(isBuffering = !likely) }
+        val reportWaitingReason = {
+            if (avPlayer.currentItem == item) avPlayer.reasonForWaitingToPlay?.let { sink.report(event = PlaybackEvent.NativeWaiting(reason = it)) }
+        }
+        val activityObserver = AudioTimeControlObserver(reasonChanged = reportWaitingReason) { status ->
+            if (avPlayer.currentItem == item) when (status) {
+                0 -> sink.reportPlaying(isPlaying = false)
+                1 -> sink.report(event = PlaybackEvent.NativeWaiting(reason = avPlayer.reasonForWaitingToPlay))
+                2 -> sink.reportPlaying(isPlaying = true)
+            }
+        }
+        avPlayer.addObserver(observer = activityObserver, forKeyPath = "timeControlStatus",
+            options = NSKeyValueObservingOptionNew, context = null)
+        avPlayer.addObserver(observer = activityObserver, forKeyPath = "reasonForWaitingToPlay",
+            options = NSKeyValueObservingOptionNew, context = null)
+        removeObservation = {
+            kplayer.core.player.closeResources(
+                { avPlayer.removeObserver(observer = activityObserver, forKeyPath = "timeControlStatus") },
+                { avPlayer.removeObserver(observer = activityObserver, forKeyPath = "reasonForWaitingToPlay") },
+                { item.removeObserver(observer = itemStatusObserver, forKeyPath = "status") },
+                { item.removeObserver(observer = bufferingObserver, forKeyPath = "playbackLikelyToKeepUp") },
+            )
+        }
         item.addObserver(
-            itemStatusObserver,
+            observer = itemStatusObserver,
             forKeyPath = "status",
             options = NSKeyValueObservingOptionNew,
             context = null,
         )
         item.addObserver(
-            bufferingObserver,
+            observer = bufferingObserver,
             forKeyPath = "playbackLikelyToKeepUp",
             options = NSKeyValueObservingOptionNew,
             context = null,
@@ -131,7 +139,7 @@ internal class AvAudioEngine : MediaEngine {
             `object` = item,
             queue = null,
         ) { _ ->
-            reporter.reportCompleted()
+            sink.reportCompleted()
         }
 
         return true
@@ -142,7 +150,7 @@ internal class AvAudioEngine : MediaEngine {
      * exactly `replaceCurrentItemWithPlayerItem` — `setSource` only built the item.
      */
     override fun prepare() {
-        avPlayer.replaceCurrentItemWithPlayerItem(observedItem)
+        avPlayer.replaceCurrentItemWithPlayerItem(item = observedItem)
     }
 
     override fun play() {
@@ -152,46 +160,63 @@ internal class AvAudioEngine : MediaEngine {
 
     override fun pause() = avPlayer.pause()
 
-    override fun seekTo(positionMs: Long) {
+    override fun seekTo(
+        positionMs: Long,
+    ) {
         avPlayer.seekToTime(
-            CMTimeMakeWithSeconds(positionMs / 1000.0, preferredTimescale = NSEC_PER_SEC.toInt())
+            time = CMTimeMakeWithSeconds(seconds = positionMs / 1000.0, preferredTimescale = NSEC_PER_SEC.toInt())
         )
     }
 
-    override fun setSpeed(speed: Float) {
+    override fun seekTo(
+        positionMs: Long,
+        settled: (Boolean) -> Unit,
+    ): Boolean {
+        avPlayer.seekToTime(
+            time = CMTimeMakeWithSeconds(seconds = positionMs / 1000.0, preferredTimescale = NSEC_PER_SEC.toInt()),
+            completionHandler = { finished -> settled(finished) },
+        )
+        return true
+    }
+
+    override fun setSpeed(
+        speed: Float,
+    ) {
         playbackSpeed = speed
         // Setting a non-zero rate on a paused player would start it playing, so a
         // speed change only takes effect immediately if we are already moving.
         if (avPlayer.rate != 0f) avPlayer.rate = speed
     }
 
-    override fun setVolume(volume: Float) {
+    override fun setVolume(
+        volume: Float,
+    ) {
         avPlayer.volume = volume
     }
 
     override fun currentPositionMs(): Long {
-        val seconds = CMTimeGetSeconds(avPlayer.currentTime())
+        val seconds = CMTimeGetSeconds(time = avPlayer.currentTime())
         return if (seconds.isNaN() || seconds.isInfinite()) 0L else (seconds * 1000.0).toLong()
     }
 
     override fun release() {
-        removeItemObservers()
-        avPlayer.removeObserver(rateObserver, forKeyPath = "rate")
-        avPlayer.replaceCurrentItemWithPlayerItem(null)
+        kplayer.core.player.closeResources(
+            ::removeItemObservers,
+            reporter::close,
+            { avPlayer.replaceCurrentItemWithPlayerItem(item = null) },
+        )
     }
 
     private fun removeItemObservers() {
-        observedItem?.let { item ->
-            try {
-                item.removeObserver(itemStatusObserver, forKeyPath = "status")
-                item.removeObserver(bufferingObserver, forKeyPath = "playbackLikelyToKeepUp")
-            } catch (e: Exception) {
-                NSLog("AvAudioEngine: native observer already unlinked: ${e.message}")
-            }
-        }
-        playbackEndObserver?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
+        val removeKvo = removeObservation
+        val notification = playbackEndObserver
+        removeObservation = {}
         playbackEndObserver = null
         observedItem = null
+        kplayer.core.player.closeResources(
+            removeKvo,
+            { notification?.let { NSNotificationCenter.defaultCenter.removeObserver(observer = it) } },
+        )
     }
 
 }

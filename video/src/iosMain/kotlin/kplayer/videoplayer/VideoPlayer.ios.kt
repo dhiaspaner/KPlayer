@@ -9,7 +9,7 @@ import kplayer.core.state.MediaSource
 
 actual fun VideoPlayer(
     interruptionConfig: StateFlow<InterruptionConfig>,
-    audioSessionMode: AudioSessionMode
+    audioSessionMode: AudioSessionMode,
 ): MediaPlayer<MediaSource, VideoPlayerState> = MediaPlayer {
     player {
         // AVAudioSession is a process-wide singleton: the category/mode
@@ -18,6 +18,6 @@ actual fun VideoPlayer(
         IosVideoPlayer()
     }
 
-    interruptionConfig(interruptionConfig)
-    mode(audioSessionMode)
+    interruptionConfig(config = interruptionConfig)
+    mode(mode = audioSessionMode)
 }

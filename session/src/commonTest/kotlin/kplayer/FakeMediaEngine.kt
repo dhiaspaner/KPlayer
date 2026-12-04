@@ -22,7 +22,9 @@ import kplayer.core.state.PlaybackError
  */
 class FakeMediaEngine : MediaEngine {
 
-    private val reporter = MediaEventReporter()
+    private val rootReporter = MediaEventReporter()
+    var reporter = rootReporter
+        private set
     override val events: Flow<PlaybackEvent> = reporter.events
 
     /** Every call made on this engine, in order, as a readable name. */
@@ -33,16 +35,30 @@ class FakeMediaEngine : MediaEngine {
 
     // ── The native player's part, played by the test ──────────────────────────
 
-    fun emitPlaying(isPlaying: Boolean) = reporter.reportPlaying(isPlaying)
-    fun emitBuffering(isBuffering: Boolean) = reporter.reportBuffering(isBuffering)
-    fun emitReady(durationMs: Long) = reporter.reportReady(durationMs)
+    fun emitPlaying(
+        isPlaying: Boolean,
+    ) = reporter.reportPlaying(isPlaying = isPlaying)
+    fun emitBuffering(
+        isBuffering: Boolean,
+    ) = reporter.reportBuffering(isBuffering = isBuffering)
+    fun emitReady(
+        durationMs: Long,
+    ) = reporter.reportReady(durationMs = durationMs)
     fun emitCompleted() = reporter.reportCompleted()
-    fun emitError(error: PlaybackError) = reporter.reportEngineFault(error)
-    fun emitCustom(event: PlaybackEvent) = reporter.report(event)
+    fun emitError(
+        error: PlaybackError,
+    ) = reporter.reportEngineFault(error = error)
+    fun emitCustom(
+        event: PlaybackEvent,
+    ) = reporter.report(event = event)
 
     // ── MediaEngine ───────────────────────────────────────────────────────────
 
-    override fun setSource(source: MediaSource): Boolean {
+    override fun setSource(
+        source: MediaSource,
+        generation: Long,
+    ): Boolean {
+        reporter = rootReporter.forGeneration(generation = generation)
         calls += "setSource($source)"
         return true
     }
@@ -51,13 +67,19 @@ class FakeMediaEngine : MediaEngine {
     override fun play() { calls += "play" }
     override fun pause() { calls += "pause" }
 
-    override fun seekTo(positionMs: Long) {
+    override fun seekTo(
+        positionMs: Long,
+    ) {
         calls += "seekTo($positionMs)"
         this.positionMs = positionMs
     }
 
-    override fun setSpeed(speed: Float) { calls += "setSpeed($speed)" }
-    override fun setVolume(volume: Float) { calls += "setVolume($volume)" }
+    override fun setSpeed(
+        speed: Float,
+    ) { calls += "setSpeed($speed)" }
+    override fun setVolume(
+        volume: Float,
+    ) { calls += "setVolume($volume)" }
 
     override fun currentPositionMs(): Long = positionMs
 

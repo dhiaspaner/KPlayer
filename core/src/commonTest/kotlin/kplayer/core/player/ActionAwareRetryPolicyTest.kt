@@ -34,28 +34,28 @@ class ActionAwareRetryPolicyTest {
         focusRetryDelay = 300.milliseconds,
     )
 
-    private val load = PlaybackAction.Load(MediaSource.Url("episode.mp3"))
+    private val load = PlaybackAction.Load(source = MediaSource.Url(value = "episode.mp3"))
 
     // ── Source: only an explicit 5xx is worth another attempt ─────────────────
 
     @Test
     fun `a source failure with no status is permanent and not retried`() {
         assertIs<RetryDecision.GiveUp>(
-            policy.decide(load, PlaybackError.Source("malformed manifest"), attempt = 1)
+            value = policy.decide(action = load, error = PlaybackError.Source(message = "malformed manifest"), attempt = 1)
         )
     }
 
     @Test
     fun `a 404 source failure is not retried`() {
         assertIs<RetryDecision.GiveUp>(
-            policy.decide(load, PlaybackError.Source("not found", httpStatusCode = 404), attempt = 1)
+            value = policy.decide(action = load, error = PlaybackError.Source(message = "not found", httpStatusCode = 404), attempt = 1)
         )
     }
 
     @Test
     fun `a 503 source failure is retried because the server is what failed`() {
         assertIs<RetryDecision.RetryAfter>(
-            policy.decide(load, PlaybackError.Source("unavailable", httpStatusCode = 503), attempt = 1)
+            value = policy.decide(action = load, error = PlaybackError.Source(message = "unavailable", httpStatusCode = 503), attempt = 1)
         )
     }
 
@@ -64,21 +64,21 @@ class ActionAwareRetryPolicyTest {
     @Test
     fun `a network failure with no status is retried as a probable timeout`() {
         assertIs<RetryDecision.RetryAfter>(
-            policy.decide(load, PlaybackError.Network(message = "timed out"), attempt = 1)
+            value = policy.decide(action = load, error = PlaybackError.Network(message = "timed out"), attempt = 1)
         )
     }
 
     @Test
     fun `a 403 network failure is not retried`() {
         assertIs<RetryDecision.GiveUp>(
-            policy.decide(load, PlaybackError.Network(message = "forbidden", httpStatusCode = 403), attempt = 1)
+            value = policy.decide(action = load, error = PlaybackError.Network(message = "forbidden", httpStatusCode = 403), attempt = 1)
         )
     }
 
     @Test
     fun `a 500 network failure is retried`() {
         assertIs<RetryDecision.RetryAfter>(
-            policy.decide(load, PlaybackError.Network(message = "boom", httpStatusCode = 500), attempt = 1)
+            value = policy.decide(action = load, error = PlaybackError.Network(message = "boom", httpStatusCode = 500), attempt = 1)
         )
     }
 
@@ -87,71 +87,71 @@ class ActionAwareRetryPolicyTest {
     @Test
     fun `a decoder failure is never retried`() {
         assertIs<RetryDecision.GiveUp>(
-            policy.decide(load, PlaybackError.Decoder("no decoder for video/av01"), attempt = 1)
+            value = policy.decide(action = load, error = PlaybackError.Decoder(message = "no decoder for video/av01"), attempt = 1)
         )
     }
 
     @Test
     fun `an unknown failure gets the benefit of the doubt`() {
         assertIs<RetryDecision.RetryAfter>(
-            policy.decide(load, PlaybackError.Unknown("media services were reset"), attempt = 1)
+            value = policy.decide(action = load, error = PlaybackError.Unknown(message = "media services were reset"), attempt = 1)
         )
     }
 
     @Test
     fun `blocked playback waits for a gesture rather than a retry`() {
         assertIs<RetryDecision.GiveUp>(
-            policy.decide(load, PlaybackError.PlaybackBlocked("needs a tap"), attempt = 1)
+            value = policy.decide(action = load, error = PlaybackError.PlaybackBlocked(message = "needs a tap"), attempt = 1)
         )
     }
 
     @Test
     fun `an abort is not a fault and is not retried`() {
         assertIs<RetryDecision.GiveUp>(
-            policy.decide(load, PlaybackError.Aborted("cancelled"), attempt = 1)
+            value = policy.decide(action = load, error = PlaybackError.Aborted(message = "cancelled"), attempt = 1)
         )
     }
 
     @Test
     fun `a denied audio session retries on the shorter focus cadence`() {
-        val decision = policy.decide(load, PlaybackError.AudioSessionDenied, attempt = 1)
+        val decision = policy.decide(action = load, error = PlaybackError.AudioSessionDenied, attempt = 1)
 
-        assertEquals(RetryDecision.RetryAfter(300.milliseconds), decision)
+        assertEquals(expected = RetryDecision.RetryAfter(delay = 300.milliseconds), actual = decision)
     }
 
     // ── The action half ───────────────────────────────────────────────────────
 
     @Test
     fun `local state transitions are never retried whatever failed`() {
-        val alwaysRetryable = PlaybackError.Unknown("transient")
+        val alwaysRetryable = PlaybackError.Unknown(message = "transient")
 
         for (action in listOf(
             PlaybackAction.Release,
             PlaybackAction.Stop,
             PlaybackAction.Pause,
-            PlaybackAction.SetPlaybackSpeed(1.5f),
-            PlaybackAction.SetVolume(0.5f),
+            PlaybackAction.SetPlaybackSpeed(speed = 1.5f),
+            PlaybackAction.SetVolume(volume = 0.5f),
         )) {
             assertIs<RetryDecision.GiveUp>(
-                policy.decide(action, alwaysRetryable, attempt = 1),
-                "$action should never be retried",
+                value = policy.decide(action = action, error = alwaysRetryable, attempt = 1),
+                message = "$action should never be retried",
             )
         }
     }
 
     @Test
     fun `a seek retries a flaky range request but nothing else`() {
-        val seek = PlaybackAction.SeekTo(30_000L)
+        val seek = PlaybackAction.SeekTo(positionMs = 30_000L)
 
         assertIs<RetryDecision.RetryAfter>(
-            policy.decide(seek, PlaybackError.Network(message = "reset"), attempt = 1)
+            value = policy.decide(action = seek, error = PlaybackError.Network(message = "reset"), attempt = 1)
         )
         // Repeating the seek cannot conjure a decoder or free the audio session.
         assertIs<RetryDecision.GiveUp>(
-            policy.decide(seek, PlaybackError.Unknown("something"), attempt = 1)
+            value = policy.decide(action = seek, error = PlaybackError.Unknown(message = "something"), attempt = 1)
         )
         assertIs<RetryDecision.GiveUp>(
-            policy.decide(seek, PlaybackError.AudioSessionDenied, attempt = 1)
+            value = policy.decide(action = seek, error = PlaybackError.AudioSessionDenied, attempt = 1)
         )
     }
 
@@ -159,23 +159,23 @@ class ActionAwareRetryPolicyTest {
 
     @Test
     fun `the attempt ceiling applies before any per-error rule`() {
-        val retryable = PlaybackError.Unknown("transient")
+        val retryable = PlaybackError.Unknown(message = "transient")
 
-        assertIs<RetryDecision.RetryAfter>(policy.decide(load, retryable, attempt = 2))
-        assertIs<RetryDecision.GiveUp>(policy.decide(load, retryable, attempt = 3))
+        assertIs<RetryDecision.RetryAfter>(value = policy.decide(action = load, error = retryable, attempt = 2))
+        assertIs<RetryDecision.GiveUp>(value = policy.decide(action = load, error = retryable, attempt = 3))
     }
 
     @Test
     fun `the delay doubles per attempt`() {
-        val retryable = PlaybackError.Unknown("transient")
+        val retryable = PlaybackError.Unknown(message = "transient")
 
         assertEquals(
-            RetryDecision.RetryAfter(500.milliseconds),
-            policy.decide(load, retryable, attempt = 1),
+            expected = RetryDecision.RetryAfter(delay = 500.milliseconds),
+            actual = policy.decide(action = load, error = retryable, attempt = 1),
         )
         assertEquals(
-            RetryDecision.RetryAfter(1000.milliseconds),
-            policy.decide(load, retryable, attempt = 2),
+            expected = RetryDecision.RetryAfter(delay = 1000.milliseconds),
+            actual = policy.decide(action = load, error = retryable, attempt = 2),
         )
     }
 
@@ -187,9 +187,9 @@ class ActionAwareRetryPolicyTest {
             maxDelay = 30.minutes,
         )
 
-        val decision = patient.decide(load, PlaybackError.Unknown("transient"), attempt = 60)
+        val decision = patient.decide(action = load, error = PlaybackError.Unknown(message = "transient"), attempt = 60)
 
-        assertIs<RetryDecision.RetryAfter>(decision)
-        assertTrue(decision.delay <= 30.minutes, "delay ${decision.delay} exceeded the cap")
+        assertIs<RetryDecision.RetryAfter>(value = decision)
+        assertTrue(actual = decision.delay <= 30.minutes, message = "delay ${decision.delay} exceeded the cap")
     }
 }

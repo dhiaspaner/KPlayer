@@ -44,47 +44,51 @@ class AppleErrorCodesTest {
 
     @Test
     fun `the domain names match Foundation`() {
-        assertEquals(NSURLErrorDomain, NS_URL_ERROR_DOMAIN)
-        assertEquals(AVFoundationErrorDomain, AV_FOUNDATION_ERROR_DOMAIN)
+        assertEquals(expected = NSURLErrorDomain, actual = NS_URL_ERROR_DOMAIN)
+        assertEquals(expected = AVFoundationErrorDomain, actual = AV_FOUNDATION_ERROR_DOMAIN)
     }
 
     @Test
     fun `NSURLError codes classify through the real constants`() {
-        assertIs<PlaybackError.Aborted>(url(NSURLErrorCancelled))
+        assertIs<PlaybackError.Aborted>(value = url(code = NSURLErrorCancelled))
 
-        assertIs<PlaybackError.Source>(url(NSURLErrorBadURL))
-        assertIs<PlaybackError.Source>(url(NSURLErrorUnsupportedURL))
-        assertIs<PlaybackError.Source>(url(NSURLErrorFileDoesNotExist))
-        assertIs<PlaybackError.Source>(url(NSURLErrorFileIsDirectory))
-        assertIs<PlaybackError.Source>(url(NSURLErrorNoPermissionsToReadFile))
-        assertIs<PlaybackError.Source>(url(NSURLErrorZeroByteResource))
-        assertIs<PlaybackError.Source>(url(NSURLErrorResourceUnavailable))
+        assertIs<PlaybackError.Source>(value = url(code = NSURLErrorBadURL))
+        assertIs<PlaybackError.Source>(value = url(code = NSURLErrorUnsupportedURL))
+        assertIs<PlaybackError.Source>(value = url(code = NSURLErrorFileDoesNotExist))
+        assertIs<PlaybackError.Source>(value = url(code = NSURLErrorFileIsDirectory))
+        assertIs<PlaybackError.Source>(value = url(code = NSURLErrorNoPermissionsToReadFile))
+        assertIs<PlaybackError.Source>(value = url(code = NSURLErrorZeroByteResource))
+        assertIs<PlaybackError.Source>(value = url(code = NSURLErrorResourceUnavailable))
 
-        assertIs<PlaybackError.Decoder>(url(NSURLErrorCannotDecodeRawData))
-        assertIs<PlaybackError.Decoder>(url(NSURLErrorCannotDecodeContentData))
+        assertIs<PlaybackError.Decoder>(value = url(code = NSURLErrorCannotDecodeRawData))
+        assertIs<PlaybackError.Decoder>(value = url(code = NSURLErrorCannotDecodeContentData))
     }
 
     @Test
     fun `AVError codes classify through the real constants`() {
-        assertIs<PlaybackError.Decoder>(av(AVErrorDecodeFailed))
-        assertIs<PlaybackError.Decoder>(av(AVErrorFileFormatNotRecognized))
-        assertIs<PlaybackError.Decoder>(av(AVErrorFileFailedToParse))
-        assertIs<PlaybackError.Decoder>(av(AVErrorDecoderNotFound))
-        assertIs<PlaybackError.Decoder>(av(AVErrorUndecodableMediaData))
-        assertIs<PlaybackError.Decoder>(av(AVErrorFormatUnsupported))
+        assertIs<PlaybackError.Decoder>(value = av(code = AVErrorDecodeFailed))
+        assertIs<PlaybackError.Decoder>(value = av(code = AVErrorFileFormatNotRecognized))
+        assertIs<PlaybackError.Decoder>(value = av(code = AVErrorFileFailedToParse))
+        assertIs<PlaybackError.Decoder>(value = av(code = AVErrorDecoderNotFound))
+        assertIs<PlaybackError.Decoder>(value = av(code = AVErrorUndecodableMediaData))
+        assertIs<PlaybackError.Decoder>(value = av(code = AVErrorFormatUnsupported))
 
-        assertIs<PlaybackError.Source>(av(AVErrorContentIsNotAuthorized))
-        assertIs<PlaybackError.Source>(av(AVErrorContentIsUnavailable))
-        assertIs<PlaybackError.Source>(av(AVErrorNoLongerPlayable))
-        assertIs<PlaybackError.Source>(av(AVErrorServerIncorrectlyConfigured))
+        assertIs<PlaybackError.Source>(value = av(code = AVErrorContentIsNotAuthorized))
+        assertIs<PlaybackError.Source>(value = av(code = AVErrorContentIsUnavailable))
+        assertIs<PlaybackError.Source>(value = av(code = AVErrorNoLongerPlayable))
+        assertIs<PlaybackError.Source>(value = av(code = AVErrorServerIncorrectlyConfigured))
 
-        assertIs<PlaybackError.Network>(av(AVErrorFailedToLoadMediaData))
+        assertIs<PlaybackError.Network>(value = av(code = AVErrorFailedToLoadMediaData))
 
         // Transient, and Unknown is the only variant our retry policies retry.
-        assertIs<PlaybackError.Unknown>(av(AVErrorMediaServicesWereReset))
+        assertIs<PlaybackError.Unknown>(value = av(code = AVErrorMediaServicesWereReset))
     }
 
-    private fun url(code: Long) = appleErrorPlaybackError(NSURLErrorDomain, code)
+    private fun url(
+        code: Long,
+    ) = appleErrorPlaybackError(domain = NSURLErrorDomain, code = code)
 
-    private fun av(code: Long) = appleErrorPlaybackError(AVFoundationErrorDomain, code)
+    private fun av(
+        code: Long,
+    ) = appleErrorPlaybackError(domain = AVFoundationErrorDomain, code = code)
 }

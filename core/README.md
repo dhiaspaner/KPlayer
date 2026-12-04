@@ -57,7 +57,7 @@ exactly this override, and the audio session arbitration depends on it.
 | Type | Direction | Notes |
 |---|---|---|
 | `PlaybackAction` | caller → player | `Load`, `Play`, `Pause`, `Stop`, `Release`, `SeekTo`, `SetPlaybackSpeed`, `SetVolume` |
-| `PlaybackEvent` | native player → state machine | `LoadRequested`, `Ready`, `PlaybackStarted`, `BufferingStarted`, `PositionSynced`, `Failure`, … You never construct these. |
+| `PlaybackEvent` | accepted observation or processor decision → consumer | `LoadRequested`, `Ready`, `PlaybackStarted`, `BufferingStarted`, `PositionSynced`, `Failure`, … You never construct these. |
 | `PlaybackFeedback` | player → caller, one-shot | `Accepted`, `Rejected(reason)`, `Failed(message)`. Not on the interface; a backend that needs it exposes its own flow. |
 | `PlaybackState` | player → UI, continuous | the single source of truth |
 | `PlaybackStatus` | | `Idle`, `Buffering`, `Ready`, `Playing`, `Paused`, `Stopped`, `Completed`, `Error`, `Released` — each one is a `:state-machine` `State` |
@@ -116,7 +116,7 @@ upstream, and never report state you were merely told to enter — wait for the 
 travel up one way only, as `MediaEngine.events`; `MediaEventReporter` owns that flow and gives an
 engine holding one the `report…` calls that fill it, none of which suspend or care which thread they
 are on. An engine exposes `events` by delegating to its reporter's. `EngineMediaPlayer` is its only
-subscriber and subscribes in its constructor, because the flow does not replay.
+subscriber. Each native registration captures the generation supplied to setSource. See the [ordering and delivery contract](../docs/playback-architecture.md).
 
 ### The error path
 
@@ -130,7 +130,7 @@ native failure  →  NativeError.<platform factory>   (engine: extract, never cl
                 →  PlaybackRetryPolicy.decide       (retry this action, or surface it)
 ```
 
-A synchronous throw out of an action takes the same route from `EngineMediaPlayer.runAction`, through
+A synchronous throw out of an action takes the same route from the native effect boundary, through
 the same `toPlaybackError()`, so the two directions cannot disagree. Engines have exactly three
 failure calls — `reportError(NativeError)`, `reportError(Throwable)`, and `reportEngineFault` for a
 failure with no native vocabulary at all — and never construct a `PlaybackError` from a native code
@@ -145,7 +145,7 @@ without a device: `Media3ErrorMappingTest`, `DesktopErrorMappingTest`, `AppleErr
 ### Failure has one route out
 
 `EngineMediaPlayer.execute()` is the only error-handling boundary. The dispatch `when` says what each
-action does and nothing about what happens when it throws, because `runAction` wraps the whole thing,
+action does and nothing about what happens when it throws, because the guarded effect wraps it,
 classifies anything thrown through `Throwable.toPlaybackError()` and reports it. A
 `PlaybackEvent.Failure` the engine puts on its own flow — already classified by `MediaEventReporter`
 through the same tables — lands in the same `reportFailure`, so a fault reported half a minute later is

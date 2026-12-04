@@ -16,116 +16,174 @@ import designsystem.components.media.*
 import designsystem.theme.StudioTheme
 import org.jetbrains.compose.resources.painterResource
 
-@Composable internal fun Art(item: Media, modifier: Modifier = Modifier.fillMaxSize()) =
-    StudioArtwork(painterResource(item.art), null, modifier)
+@Composable internal fun Art(
+    item: Media,
+    modifier: Modifier = Modifier.fillMaxSize(),
+) =
+    StudioArtwork(painter = painterResource(resource = item.art), contentDescription = null, modifier = modifier)
 
-@Composable internal fun Title(text: String, display: Boolean = false) = StudioText(text,
-    Modifier.semantics { heading() }, StudioTextDefaults.bodyStyle().copy(type =
+@Composable internal fun Title(
+    text: String,
+    display: Boolean = false,
+) = StudioText(text = text,
+    modifier = Modifier.semantics { heading() }, style = StudioTextDefaults.bodyStyle().copy(type =
         if (display) StudioTheme.typography.display else StudioTheme.typography.title))
 
-@Composable internal fun Meta(text: String, accent: Boolean = false) = StudioText(text, style = StudioTextDefaults.monoStyle()
+@Composable internal fun Meta(
+    text: String,
+    accent: Boolean = false,
+) = StudioText(text = text, style = StudioTextDefaults.monoStyle()
     .copy(color = if (accent) StudioTheme.colors.primaryHighlight else StudioTheme.colors.textSecondary))
-@Composable internal fun Muted(text: String) = StudioText(text, style = StudioTextDefaults.bodyStyle().copy(color = StudioTheme.colors.textSecondary))
+@Composable internal fun Muted(
+    text: String,
+) = StudioText(text = text, style = StudioTextDefaults.bodyStyle().copy(color = StudioTheme.colors.textSecondary))
 
-@Composable internal fun Action(label: String, onClick: () -> Unit, primary: Boolean = false, enabled: Boolean = true) {
-    StudioButton(onClick, enabled = enabled, style = if (primary) StudioButtonDefaults.primaryStyle() else StudioButtonDefaults.secondaryStyle()) {
-        StudioText(label, style = StudioTextDefaults.labelStyle())
+@Composable internal fun Action(
+    label: String,
+    onClick: () -> Unit,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+) {
+    StudioButton(onClick = onClick, enabled = enabled, style = if (primary) StudioButtonDefaults.primaryStyle() else StudioButtonDefaults.secondaryStyle()) {
+        StudioText(text = label, style = StudioTextDefaults.labelStyle())
     }
 }
 
-@Composable internal fun Choices(labels: List<String>, current: String, choose: (String) -> Unit) {
-    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+@Composable internal fun Choices(
+    labels: List<String>,
+    current: String,
+    choose: (String) -> Unit,
+) {
+    FlowRow(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(space = 4.dp), verticalArrangement = Arrangement.spacedBy(space = 4.dp)) {
         labels.forEach { label ->
-            StudioButton({ choose(label) }, selected = label == current,
-                style = StudioButtonDefaults.ghostStyle().copy(horizontalPadding = StudioTheme.spacing.sm)) { StudioText(label, style = StudioTextDefaults.labelStyle()) }
+            StudioButton(onClick = { choose(label) }, selected = label == current,
+                style = StudioButtonDefaults.ghostStyle().copy(horizontalPadding = StudioTheme.spacing.sm)) { StudioText(text = label, style = StudioTextDefaults.labelStyle()) }
         }
     }
 }
 
 internal val LocalShortPage = staticCompositionLocalOf { false }
 
-@Composable internal fun PageColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+@Composable internal fun PageColumn(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val short = maxHeight < 490.dp
         val inset = if (short || maxWidth < 580.dp) StudioTheme.spacing.md else StudioTheme.spacing.xl
-        Column(Modifier.widthIn(max = 1420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(inset),
-            verticalArrangement = Arrangement.spacedBy(if (short) StudioTheme.spacing.sm else StudioTheme.spacing.lg)) {
-            CompositionLocalProvider(LocalShortPage provides short) { content() }
+        Column(modifier = Modifier.widthIn(max = 1420.dp).fillMaxWidth().verticalScroll(state = rememberScrollState()).padding(all = inset),
+            verticalArrangement = Arrangement.spacedBy(space = if (short) StudioTheme.spacing.sm else StudioTheme.spacing.lg)) {
+            CompositionLocalProvider(value = LocalShortPage provides short) { content() }
         }
     }
 }
 
-@Composable internal fun CatalogTile(item: Media, modifier: Modifier, onDetails: (Media) -> Unit,
-    style: StudioMediaCardStyle = StudioMediaCardDefaults.landscapeStyle(), progress: Long? = null) {
-    StudioMediaCard({ Art(item) }, { StudioText(item.title, style = StudioTextDefaults.labelStyle()) }, modifier,
-        metadata = { Meta(if (item.length == item.kind.label) item.kind.label else "${item.kind.label}   ·   ${item.length}") },
+@Composable internal fun CatalogTile(
+    item: Media,
+    modifier: Modifier,
+    onDetails: (Media) -> Unit,
+    style: StudioMediaCardStyle = StudioMediaCardDefaults.landscapeStyle(),
+    progress: Long? = null,
+) {
+    StudioMediaCard(artwork = { Art(item = item) }, title = { StudioText(text = item.title, style = StudioTextDefaults.labelStyle()) }, modifier = modifier,
+        metadata = { Meta(text = if (item.length == item.kind.label) item.kind.label else "${item.kind.label}   ·   ${item.length}") },
         progress = progress?.takeIf { item.duration > 0 }?.let { it.toFloat() / item.duration },
         onClick = { onDetails(item) }, style = style.copy(surface = style.surface.copy(fill = StudioTheme.colors.background,
-            border = BorderStroke(StudioTheme.borders.hairline, Color.Transparent)), padding = StudioTheme.spacing.sm))
+            border = BorderStroke(width = StudioTheme.borders.hairline, color = Color.Transparent)), padding = StudioTheme.spacing.sm))
 }
 
-@Composable internal fun Shelf(title: String, media: List<Media>, onDetails: (Media) -> Unit,
-    style: StudioMediaCardStyle = StudioMediaCardDefaults.landscapeStyle(), positions: Map<Media, Long> = emptyMap()) {
-    StudioMediaSection({ Title(title) }) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+@Composable internal fun Shelf(
+    title: String,
+    media: List<Media>,
+    onDetails: (Media) -> Unit,
+    style: StudioMediaCardStyle = StudioMediaCardDefaults.landscapeStyle(),
+    positions: Map<Media, Long> = emptyMap(),
+) {
+    StudioMediaSection(header = { Title(text = title) }) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val gap = StudioTheme.spacing.md
             val width = when {
-                style.artworkRatio < 1f -> (maxWidth / 4).coerceIn(150.dp, 220.dp)
-                style.artworkRatio == 1f -> (maxWidth / 3).coerceIn(156.dp, 240.dp)
-                else -> ((maxWidth - gap * 2) / 3).coerceIn(218.dp, 430.dp)
+                style.artworkRatio < 1f -> (maxWidth / 4).coerceIn(minimumValue = 150.dp, maximumValue = 220.dp)
+                style.artworkRatio == 1f -> (maxWidth / 3).coerceIn(minimumValue = 156.dp, maximumValue = 240.dp)
+                else -> ((maxWidth - gap * 2) / 3).coerceIn(minimumValue = 218.dp, maximumValue = 430.dp)
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                items(media) { CatalogTile(it, Modifier.width(width), onDetails, style, positions[it]) }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(space = gap)) {
+                items(items = media) { CatalogTile(item = it, modifier = Modifier.width(width = width), onDetails = onDetails, style = style, progress = positions[it]) }
             }
         }
     }
 }
 
-@Composable internal fun Feature(item: Media, eyebrow: String, playLabel: String, onPlay: () -> Unit, secondary: String, onSecondary: () -> Unit) {
-    StudioFeaturedMedia({ Art(item) }, { Title(item.title, display = !LocalShortPage.current) }, { Muted(item.description) },
-        metadata = { Meta(eyebrow, true) },
-        primaryAction = { Action(playLabel, onPlay, true, enabled = !item.hls || supportsHls) }, secondaryAction = { Action(secondary, onSecondary) },
+@Composable internal fun Feature(
+    item: Media,
+    eyebrow: String,
+    playLabel: String,
+    onPlay: () -> Unit,
+    secondary: String,
+    onSecondary: () -> Unit,
+) {
+    StudioFeaturedMedia(artwork = { Art(item = item) }, title = { Title(text = item.title, display = !LocalShortPage.current) }, description = { Muted(text = item.description) },
+        metadata = { Meta(text = eyebrow, accent = true) },
+        primaryAction = { Action(label = playLabel, onClick = onPlay, primary = true, enabled = !item.hls || supportsHls) }, secondaryAction = { Action(label = secondary, onClick = onSecondary) },
         style = StudioFeaturedMediaDefaults.cinematicStyle().copy(minimumHeight = if (LocalShortPage.current) 195.dp else 344.dp, contentWidth = 510.dp, compactArtworkRatio = 2.6f))
 }
 
-@Composable internal fun DiscoverScreen(catalog: List<Media>, watching: List<Media>, positions: Map<Media, Long>,
-    onDetails: (Media) -> Unit, onPlay: (Media) -> Unit, modifier: Modifier = Modifier) {
+@Composable internal fun DiscoverScreen(
+    catalog: List<Media>,
+    watching: List<Media>,
+    positions: Map<Media, Long>,
+    onDetails: (Media) -> Unit,
+    onPlay: (Media) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val feature = catalog.first()
-    PageColumn(modifier) {
-        Title("Discover")
-        Feature(feature, "FEATURED VISUAL ESSAY   /   ${feature.length.uppercase()}", "Play film", { onPlay(feature) }, "View details", { onDetails(feature) })
-        if (watching.isNotEmpty()) Shelf("Continue watching", watching, onDetails, positions = positions)
-        Shelf("Short films & documentaries", catalog.filter { it.kind == Kind.Film || it.kind == Kind.Documentary }, onDetails, StudioMediaCardDefaults.posterStyle())
-        if (catalog.any { it.kind == Kind.Live }) StudioMediaSection({ Title("Live now") }) {
+    PageColumn(modifier = modifier) {
+        Title(text = "Discover")
+        Feature(item = feature, eyebrow = "FEATURED VISUAL ESSAY   /   ${feature.length.uppercase()}", playLabel = "Play film", onPlay = { onPlay(feature) }, secondary = "View details", onSecondary = { onDetails(feature) })
+        if (watching.isNotEmpty()) Shelf(title = "Continue watching", media = watching, onDetails = onDetails, positions = positions)
+        Shelf(title = "Short films & documentaries", media = catalog.filter { it.kind == Kind.Film || it.kind == Kind.Documentary }, onDetails = onDetails, style = StudioMediaCardDefaults.posterStyle())
+        if (catalog.any { it.kind == Kind.Live }) StudioMediaSection(header = { Title(text = "Live now") }) {
             Column { catalog.filter { it.kind == Kind.Live }.forEach { item ->
-                StudioMediaListItem({ Art(item) }, { StudioText(item.title) }, metadata = { Meta(item.maker) },
+                StudioMediaListItem(artwork = { Art(item = item) }, title = { StudioText(text = item.title) }, metadata = { Meta(text = item.maker) },
                     trailing = { StudioLiveIndicator() }, onClick = { onDetails(item) })
             } }
         }
-        Shelf("Podcasts & spoken word", catalog.filter { it.kind == Kind.Podcast }, onDetails, StudioMediaCardDefaults.coverStyle())
-        Shelf("Audiobooks", catalog.filter { it.kind == Kind.Book }, onDetails, StudioMediaCardDefaults.coverStyle())
+        Shelf(title = "Podcasts & spoken word", media = catalog.filter { it.kind == Kind.Podcast }, onDetails = onDetails, style = StudioMediaCardDefaults.coverStyle())
+        Shelf(title = "Audiobooks", media = catalog.filter { it.kind == Kind.Book }, onDetails = onDetails, style = StudioMediaCardDefaults.coverStyle())
     }
 }
 
-@Composable internal fun DetailsScreen(item: Media, saved: Boolean, position: Long, related: List<Media>,
-    onPlay: (Int) -> Unit, onSave: () -> Unit, onDetails: (Media) -> Unit, back: () -> Unit, modifier: Modifier = Modifier, resumePart: Int = 0) {
-    PageColumn(modifier) {
-        Back(back)
+@Composable internal fun DetailsScreen(
+    item: Media,
+    saved: Boolean,
+    position: Long,
+    related: List<Media>,
+    onPlay: (Int) -> Unit,
+    onSave: () -> Unit,
+    onDetails: (Media) -> Unit,
+    back: () -> Unit,
+    modifier: Modifier = Modifier,
+    resumePart: Int = 0,
+) {
+    PageColumn(modifier = modifier) {
+        Back(onClick = back)
         val play = when { item.kind == Kind.Live -> "Watch live"; position > 0 -> "Resume"; item.kind.audio -> "Listen"; else -> "Play film" }
-        Feature(item, "${item.kind.label.uppercase()}   /   ${item.length.uppercase()}", play, { onPlay(resumePart) },
-            if (saved) "Remove from saved" else "Save to library", onSave)
-        Meta("${if (item.kind.audio) "VOICE" else "BY"}   /   ${item.maker}")
-        if (item.parts.isNotEmpty()) StudioMediaSection({ Title(if (item.kind == Kind.Book) "Chapters" else "Episodes") }) {
-            Column(verticalArrangement = Arrangement.spacedBy(StudioTheme.spacing.sm)) { item.parts.forEachIndexed { index, part ->
-                StudioMediaListItem({ Art(item) }, { StudioText(part) }, metadata = { Meta("Part ${index + 1}") },
-                    trailing = { StudioPlayPauseButton(false, { onPlay(index) }) }, onClick = { onPlay(index) })
+        Feature(item = item, eyebrow = "${item.kind.label.uppercase()}   /   ${item.length.uppercase()}", playLabel = play, onPlay = { onPlay(resumePart) },
+            secondary = if (saved) "Remove from saved" else "Save to library", onSecondary = onSave)
+        Meta(text = "${if (item.kind.audio) "VOICE" else "BY"}   /   ${item.maker}")
+        if (item.parts.isNotEmpty()) StudioMediaSection(header = { Title(text = if (item.kind == Kind.Book) "Chapters" else "Episodes") }) {
+            Column(verticalArrangement = Arrangement.spacedBy(space = StudioTheme.spacing.sm)) { item.parts.forEachIndexed { index, part ->
+                StudioMediaListItem(artwork = { Art(item = item) }, title = { StudioText(text = part) }, metadata = { Meta(text = "Part ${index + 1}") },
+                    trailing = { StudioPlayPauseButton(playing = false, onClick = { onPlay(index) }) }, onClick = { onPlay(index) })
             } }
         }
-        Shelf("You may also like", related, onDetails)
-        if (item.hls && !supportsHls) Muted("This platform does not support native HLS in Studio.")
+        Shelf(title = "You may also like", media = related, onDetails = onDetails)
+        if (item.hls && !supportsHls) Muted(text = "This platform does not support native HLS in Studio.")
     }
 }
 
-@Composable internal fun Back(onClick: () -> Unit) {
-    StudioButton(onClick, style = StudioButtonDefaults.ghostStyle()) { StudioText("‹  Back") }
+@Composable internal fun Back(
+    onClick: () -> Unit,
+) {
+    StudioButton(onClick = onClick, style = StudioButtonDefaults.ghostStyle()) { StudioText(text = "‹  Back") }
 }

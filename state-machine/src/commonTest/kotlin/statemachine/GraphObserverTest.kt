@@ -18,48 +18,48 @@ import kotlin.test.assertTrue
 class GraphObserverTest {
 
     private fun lights() = graph {
-        initialState(Light.Red)
-        state(Light.Red) { on<Signal.Go> { transitionTo(Light.Green) } }
-        state(Light.Green) { on<Signal.Slow> { transitionTo(Light.Yellow) } }
-        state(Light.Yellow) { on<Signal.Halt> { transitionTo(Light.Red) } }
+        initialState(id = Light.Red)
+        state(id = Light.Red) { on<Signal.Go> { transitionTo(id = Light.Green) } }
+        state(id = Light.Green) { on<Signal.Slow> { transitionTo(id = Light.Yellow) } }
+        state(id = Light.Yellow) { on<Signal.Halt> { transitionTo(id = Light.Red) } }
     }
 
     @Test
-    fun `a collector sees every dwell state`() = runTest(UnconfinedTestDispatcher()) {
+    fun `a collector sees every dwell state`() = runTest(context = UnconfinedTestDispatcher()) {
         val machine = lights()
         val seen = mutableListOf<State>()
         val job = launch { machine.observeState().collect { seen += it } }
 
         machine.start()
-        machine.consume(Signal.Go)
-        machine.consume(Signal.Slow)
-        machine.consume(Signal.Halt)
+        machine.consume(event = Signal.Go)
+        machine.consume(event = Signal.Slow)
+        machine.consume(event = Signal.Halt)
         advanceUntilIdle()
 
         assertEquals(
-            listOf<State>(Light.Red, Light.Green, Light.Yellow, Light.Red),
-            seen,
+            expected = listOf<State>(Light.Red, Light.Green, Light.Yellow, Light.Red),
+            actual = seen,
         )
         job.cancel()
     }
 
     @Test
     fun `observeStateChanges reports traversals as well as dwells`() =
-        runTest(UnconfinedTestDispatcher()) {
+        runTest(context = UnconfinedTestDispatcher()) {
             val machine = lights().start()
             val seen = mutableListOf<MachineState>()
             val job = launch { machine.observeStateChanges().collect { seen += it } }
 
-            machine.consume(Signal.Go)
+            machine.consume(event = Signal.Go)
             advanceUntilIdle()
 
             assertTrue(
-                seen.any { it is MachineState.Traversing },
-                "expected a Traversing notification but saw $seen",
+                actual = seen.any { it is MachineState.Traversing },
+                message = "expected a Traversing notification but saw $seen",
             )
             assertTrue(
-                seen.last().let { it is MachineState.Dwelling && it.id == Light.Green },
-                "expected to end dwelling on Green but saw $seen",
+                actual = seen.last().let { it is MachineState.Dwelling && it.id == Light.Green },
+                message = "expected to end dwelling on Green but saw $seen",
             )
             job.cancel()
         }
@@ -70,25 +70,25 @@ class GraphObserverTest {
         // depend on anyone draining the observer flows.
         val machine = lights().start()
 
-        repeat(50) {
-            machine.consume(Signal.Go)
-            machine.consume(Signal.Slow)
-            machine.consume(Signal.Halt)
+        repeat(times = 50) {
+            machine.consume(event = Signal.Go)
+            machine.consume(event = Signal.Slow)
+            machine.consume(event = Signal.Halt)
         }
 
-        assertEquals(Light.Red, machine.currentState.id)
+        assertEquals(expected = Light.Red, actual = machine.currentState.id)
     }
 
     @Test
     fun `a collector that arrives late is not blocked by the one-slot buffer`() =
-        runTest(UnconfinedTestDispatcher()) {
+        runTest(context = UnconfinedTestDispatcher()) {
             val machine = lights().start()
 
             // Emissions with no subscriber are dropped on the floor, not queued.
-            repeat(30) {
-                machine.consume(Signal.Go)
-                machine.consume(Signal.Slow)
-                machine.consume(Signal.Halt)
+            repeat(times = 30) {
+                machine.consume(event = Signal.Go)
+                machine.consume(event = Signal.Slow)
+                machine.consume(event = Signal.Halt)
             }
 
             val seen = mutableListOf<State>()
@@ -96,12 +96,12 @@ class GraphObserverTest {
             advanceUntilIdle()
 
             // replay = 0, so nothing is replayed to a late subscriber...
-            assertEquals(emptyList<State>(), seen)
+            assertEquals(expected = emptyList<State>(), actual = seen)
 
             // ...but it sees everything from the moment it subscribed.
-            machine.consume(Signal.Go)
+            machine.consume(event = Signal.Go)
             advanceUntilIdle()
-            assertEquals(listOf<State>(Light.Green), seen)
+            assertEquals(expected = listOf<State>(element = Light.Green), actual = seen)
 
             job.cancel()
         }

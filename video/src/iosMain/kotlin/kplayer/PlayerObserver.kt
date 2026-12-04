@@ -15,14 +15,14 @@ import platform.darwin.NSObject
  */
 @OptIn(ExperimentalForeignApi::class)
 class PlayerObserver(
-    private val onStatusChange: (AVPlayerItemStatus) -> Unit
+    private val onStatusChange: (AVPlayerItemStatus) -> Unit,
 ) : NSObject(), NSKeyValueObservingProtocol {
 
     override fun observeValueForKeyPath(
         keyPath: String?,
         ofObject: Any?,
         change: Map<Any?, *>?,
-        context: COpaquePointer?
+        context: COpaquePointer?,
     ) {
         if (keyPath == "status") {
             val item = ofObject as? AVPlayerItem

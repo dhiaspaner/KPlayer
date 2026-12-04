@@ -17,22 +17,27 @@ import com.dhiachemingui.statemachine.*
  */
 internal const val MAX_TRANSITION_DEPTH = 100
 
-internal fun Graph.doStart(startingState: MachineState) {
+internal fun Graph.doStart(
+    startingState: MachineState,
+) {
     currentState = startingState
     if (currentState is MachineState.Dwelling) {
         val state = currentState as MachineState.Dwelling
-        state.node.onEnter.accept(state.node.id, null)
+        state.node.onEnter.accept(state = state.node.id, trigger = null)
     }
 
-    notifyStateChange(currentState)
+    notifyStateChange(state = currentState)
 }
 
-internal fun Graph.doTransition(node: Node, trigger: Event?): State? = when (currentState) {
+internal fun Graph.doTransition(
+    node: Node,
+    trigger: Event?,
+): State? = when (val state = currentState) {
     is MachineState.Dwelling ->
-        moveViaEdge(Edge((currentState as MachineState.Dwelling).node, node), trigger)
+        moveViaEdge(edge = Edge(from = state.node, to = node), trigger = trigger)
 
-    is MachineState.Inactive -> moveDirectly(node, trigger)
-    else -> null
+    is MachineState.Inactive -> moveDirectly(node = node, trigger = trigger)
+    is MachineState.Traversing -> null
 }
 
 /**
@@ -42,18 +47,21 @@ internal fun Graph.doTransition(node: Node, trigger: Event?): State? = when (cur
  * `currentState` cannot change underneath this function, and the read-decide-commit
  * sequence below is atomic with respect to other callers.
  */
-internal fun Graph.moveViaEdge(edge: Edge, trigger: Event?): State {
-    check(transitionDepth < MAX_TRANSITION_DEPTH) {
+internal fun Graph.moveViaEdge(
+    edge: Edge,
+    trigger: Event?,
+): State {
+    check(value = transitionDepth < MAX_TRANSITION_DEPTH) {
         "Decision chain exceeded $MAX_TRANSITION_DEPTH nested transitions " +
             "(at ${edge.from.id} -> ${edge.to.id}, trigger $trigger). " +
             "A Decision is almost certainly cycling."
     }
 
     val registeredEdge = edges.find { it == edge } ?: edge
-    registeredEdge.from.onExit.accept(registeredEdge.from.id, trigger)
+    registeredEdge.from.onExit.accept(state = registeredEdge.from.id, trigger = trigger)
 
     val visibleEdge = registeredEdge.from.id to registeredEdge.to.id
-    registeredEdge.onEnter.accept(visibleEdge)
+    registeredEdge.onEnter.accept(edge = visibleEdge)
     val captor = ActionResultCaptor()
 
     // Inline, not `withContext(dispatcher)`. Suspending here was what let a second
@@ -62,50 +70,58 @@ internal fun Graph.moveViaEdge(edge: Edge, trigger: Event?): State {
 
     if (captor.success) {
         notifyStateChange(
-            MachineState.Traversing(
+            state = MachineState.Traversing(
                 edge = registeredEdge,
                 trigger = trigger
             )
         )
-        registeredEdge.onExit.accept(visibleEdge)
-        currentState = MachineState.Dwelling(edge.to)
-        notifyStateChange(currentState)
-        registeredEdge.to.onEnter.accept(registeredEdge.to.id, trigger)
+        registeredEdge.onExit.accept(edge = visibleEdge)
+        currentState = MachineState.Dwelling(node = edge.to)
+        notifyStateChange(state = currentState)
+        registeredEdge.to.onEnter.accept(state = registeredEdge.to.id, trigger = trigger)
 
         // A decision re-enters consume() on this thread. `guard` is re-entrant, so the
         // nested transition proceeds and completes before this one returns.
-        registeredEdge.to.decision?.decide(registeredEdge.to.id, trigger)?.let {
+        registeredEdge.to.decision?.decide(state = registeredEdge.to.id, trigger = trigger)?.let {
             transitionDepth++
             try {
-                consume(it)
+                consume(event = it)
             } finally {
                 transitionDepth--
             }
         }
     } else {
         if (captor.andExit) {
-            registeredEdge.onExit.accept(visibleEdge)
+            registeredEdge.onExit.accept(edge = visibleEdge)
         }
-        currentState = MachineState.Dwelling(edge.from)
-        registeredEdge.from.onEnter.accept(edge.from.id, trigger)
-        notifyStateChange(currentState)
+        currentState = MachineState.Dwelling(node = edge.from)
+        registeredEdge.from.onEnter.accept(state = edge.from.id, trigger = trigger)
+        notifyStateChange(state = currentState)
     }
     return registeredEdge.to.id
 }
 
-internal fun Graph.moveDirectly(node: Node, trigger: Event?): State {
-    currentState = MachineState.Dwelling(node.id)
-    node.onEnter.accept(node.id, trigger)
-    notifyStateChange(currentState)
+internal fun Graph.moveDirectly(
+    node: Node,
+    trigger: Event?,
+): State {
+    currentState = MachineState.Dwelling(state = node.id)
+    node.onEnter.accept(state = node.id, trigger = trigger)
+    notifyStateChange(state = currentState)
     return node.id
 }
 
-internal fun Graph.transitionTo(node: Node, trigger: Event? = null): State? {
-    val validNode = findNode(node.id) ?: return null
-    return doTransition(validNode, trigger)
+internal fun Graph.transitionTo(
+    node: Node,
+    trigger: Event? = null,
+): State? {
+    val validNode = findNode(id = node.id) ?: return null
+    return doTransition(node = validNode, trigger = trigger)
 }
 
-internal fun Graph.findNode(id: State): Node? = nodes.find { it.id == id }
+internal fun Graph.findNode(
+    id: State,
+): Node? = nodes.find { it.id == id }
 
 /**
  * Publishes a state change to the observer flows.
@@ -115,10 +131,12 @@ internal fun Graph.findNode(id: State): Node? = nodes.find { it.id == id }
  * `DROP_OLDEST`, so this always succeeds and a collector that falls behind resumes on
  * the newest state.
  */
-private fun Graph.notifyStateChange(state: MachineState) {
-    machineStateObserver.tryEmit(state)
+private fun Graph.notifyStateChange(
+    state: MachineState,
+) {
+    machineStateObserver.tryEmit(value = state)
     if (state is MachineState.Dwelling) {
-        stateObserver.tryEmit(state.id)
+        stateObserver.tryEmit(value = state.id)
     }
 }
 

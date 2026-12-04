@@ -12,7 +12,7 @@ data class StudioTokens(
     val shapes: StudioShapes = StudioShapes(),
     val dimensions: StudioDimensions = StudioDimensions(),
     val borders: StudioBorders = StudioBorders(),
-    val motion: StudioMotion = StudioMotion()
+    val motion: StudioMotion = StudioMotion(),
 )
 
 private val LocalStudio = staticCompositionLocalOf { StudioTokens() }
@@ -29,6 +29,9 @@ object StudioTheme {
 }
 
 @Composable
-fun StudioTheme(tokens: StudioTokens = StudioTokens(), content: @Composable () -> Unit) {
+fun StudioTheme(
+    tokens: StudioTokens = StudioTokens(),
+    content: @Composable () -> Unit,
+) {
     CompositionLocalProvider(LocalStudio provides tokens, LocalInk provides tokens.colors.textPrimary, content = content)
 }

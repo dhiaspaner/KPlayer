@@ -26,37 +26,40 @@ import sample.screen.ReelsScreen
  *   heaviest dependency in the whole build for two icons, and the library itself
  *   refuses it for the same reason (see `PlayerIcons`).
  */
-private enum class Destination(val label: String, val glyph: String) {
+private enum class Destination(
+    val label: String,
+    val glyph: String,
+) {
 
     /** Landscape 16:9 playback with the full surface- and policy-tweaking rig. */
-    NORMAL("Normal", "▶"),
+    NORMAL(label = "Normal", glyph = "▶"),
 
     /** A swipeable short-form feed, the way the Reels template is meant to run. */
-    REELS("Reels", "⇅"),
+    REELS(label = "Reels", glyph = "⇅"),
 }
 
 @Composable
 fun SampleApp() {
-    var destination by remember { mutableStateOf(Destination.NORMAL) }
+    var destination by remember { mutableStateOf(value = Destination.NORMAL) }
 
 
 
     Scaffold(
         containerColor = Color.Black,
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF101014)) {
+            NavigationBar(containerColor = Color(color = 0xFF101014)) {
                 Destination.entries.forEach { entry ->
                     NavigationBarItem(
                         selected = destination == entry,
                         onClick = { destination = entry },
-                        icon = { Text(entry.glyph, fontSize = 18.sp) },
-                        label = { Text(entry.label, fontSize = 11.sp) },
+                        icon = { Text(text = entry.glyph, fontSize = 18.sp) },
+                        label = { Text(text = entry.label, fontSize = 11.sp) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Color.White,
                             selectedTextColor = Color.White,
                             unselectedIconColor = Color.Gray,
                             unselectedTextColor = Color.Gray,
-                            indicatorColor = Color(0xFF2A2A38),
+                            indicatorColor = Color(color = 0xFF2A2A38),
                         ),
                     )
                 }
@@ -72,8 +75,8 @@ fun SampleApp() {
         // contention for one audio session. Switching tabs releases the outgoing
         // engine through that composable's DisposableEffect.
         when (destination) {
-            Destination.NORMAL -> NormalPlayerScreen(Modifier.padding(innerPadding))
-            Destination.REELS -> ReelsScreen(Modifier.padding(innerPadding))
+            Destination.NORMAL -> NormalPlayerScreen(modifier = Modifier.padding(paddingValues = innerPadding))
+            Destination.REELS -> ReelsScreen(modifier = Modifier.padding(paddingValues = innerPadding))
         }
     }
 }

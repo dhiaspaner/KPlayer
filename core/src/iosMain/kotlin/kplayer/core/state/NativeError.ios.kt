@@ -24,7 +24,9 @@ actual class NativeError private constructor(
      * the `NSError` — when there is one at all — reachable only through the message,
      * which is why [toPlaybackError] falls back to reading the text.
      */
-    actual constructor(cause: Throwable?) : this(cause, null, null, cause?.message)
+    actual constructor(
+        cause: Throwable?,
+    ) : this(cause = cause, domain = null, code = null, description = cause?.message)
 
     companion object {
         /**
@@ -34,7 +36,9 @@ actual class NativeError private constructor(
          * reach `failed` with `error` still unset, and that is a real failure that
          * must still be reported.
          */
-        fun avError(error: NSError?): NativeError = NativeError(
+        fun avError(
+            error: NSError?,
+        ): NativeError = NativeError(
             cause = null,
             domain = error?.domain,
             code = error?.code,
@@ -63,18 +67,18 @@ actual fun NativeError.toPlaybackError(): PlaybackError {
         else -> null
     }
     val sniffedCode = sniffedDomain?.let {
-        CODE_IN_MESSAGE.find(text)?.groupValues?.get(1)?.toLongOrNull()
+        CODE_IN_MESSAGE.find(input = text)?.groupValues?.get(index = 1)?.toLongOrNull()
     }
 
     return when {
         sniffedDomain != null && sniffedCode != null ->
-            appleErrorPlaybackError(sniffedDomain, sniffedCode, description, cause)
+            appleErrorPlaybackError(domain = sniffedDomain, code = sniffedCode, description = description, cause = cause)
 
-        cause != null -> PlaybackError.Unknown(description, cause)
+        cause != null -> PlaybackError.Unknown(message = description, cause = cause)
 
         // An item that failed without saying why. Still a failure, still reported.
-        else -> PlaybackError.Unknown("Playback failed (no AV error provided)")
+        else -> PlaybackError.Unknown(message = "Playback failed (no AV error provided)")
     }
 }
 
-private val CODE_IN_MESSAGE = Regex("""[Cc]ode=(-?\d+)""")
+private val CODE_IN_MESSAGE = Regex(pattern = """[Cc]ode=(-?\d+)""")

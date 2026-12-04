@@ -53,14 +53,14 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
-                api(libs.kotlin.coroutines.core)
+                api(dependencyNotation = libs.kotlin.coroutines.core)
 
             }
         }
         commonTest {
             dependencies {
-                implementation(kotlin("test"))
-                implementation(libs.bundles.test)
+                implementation(dependencyNotation = kotlin(simpleModuleName = "test"))
+                implementation(dependencyNotation = libs.bundles.test)
             }
         }
         iosMain {}
@@ -77,7 +77,7 @@ mavenPublishing {
 
     signAllPublications()
 
-    coordinates(group.toString(), "state-machine", version.toString())
+    coordinates(groupId = group.toString(), artifactId = "state-machine", version = version.toString())
 
     pom {
         name = "kplayer-state-machine"

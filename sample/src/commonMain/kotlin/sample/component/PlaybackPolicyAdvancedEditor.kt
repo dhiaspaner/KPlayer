@@ -28,7 +28,7 @@ import kplayer.interruption.InterruptionConfig
 @Composable
 fun PlaybackPolicyAdvancedEditor(
     config: InterruptionConfig,
-    onChange: (InterruptionConfig) -> Unit
+    onChange: (InterruptionConfig) -> Unit,
 ) {
     Column {
 
@@ -64,9 +64,9 @@ fun <T> PolicySelectorRow(
     title: String,
     options: List<PolicyOption<out T>>,
     selected: T,
-    onSelect: (T) -> Unit
+    onSelect: (T) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(value = false) }
     val selectedOption = options.first { it.value == selected }
 
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -74,7 +74,7 @@ fun <T> PolicySelectorRow(
 
         Box {
             OutlinedButton(onClick = { expanded = true }) {
-                Text(selectedOption.label)
+                Text(text = selectedOption.label)
             }
 
             DropdownMenu(
@@ -85,7 +85,7 @@ fun <T> PolicySelectorRow(
                     DropdownMenuItem(
                         text = {
                             Column {
-                                Text(option.label)
+                                Text(text = option.label)
                                 option.description?.let {
                                     Text(
                                         text = it,
@@ -117,33 +117,33 @@ fun <T> PolicySelectorRow(
 data class PolicyOption<T>(
     val value: T,
     val label: String,
-    val description: String? = null
+    val description: String? = null,
 )
 
 val backgroundPolicyOptions = listOf(
-    PolicyOption(BackgroundPolicy.KeepState, "Keep State", "Playback is unaffected by backgrounding."),
-    PolicyOption(BackgroundPolicy.PauseAndRestore, "Pause & Restore", "Pauses in background, resumes on return."),
-    PolicyOption(BackgroundPolicy.PauseAndStayPaused, "Pause & Stay Paused", "Pauses in background, requires manual resume.")
+    PolicyOption(value = BackgroundPolicy.KeepState, label = "Keep State", description = "Playback is unaffected by backgrounding."),
+    PolicyOption(value = BackgroundPolicy.PauseAndRestore, label = "Pause & Restore", description = "Pauses in background, resumes on return."),
+    PolicyOption(value = BackgroundPolicy.PauseAndStayPaused, label = "Pause & Stay Paused", description = "Pauses in background, requires manual resume.")
 )
 
 val audioFocusPolicyOptions = listOf(
-    PolicyOption(AudioFocusPolicy.Ignore, "Ignore", "Audio focus changes are ignored."),
-    PolicyOption(AudioFocusPolicy.RestoreIfPlayingBefore, "Restore If Playing Before", "Resumes only if it was playing before the interruption."),
-    PolicyOption(AudioFocusPolicy.AlwaysResume, "Always Resume", "Always resumes after focus returns."),
-    PolicyOption(AudioFocusPolicy.PauseAndStayPaused, "Pause & Stay Paused", "Requires manual resume after focus loss.")
+    PolicyOption(value = AudioFocusPolicy.Ignore, label = "Ignore", description = "Audio focus changes are ignored."),
+    PolicyOption(value = AudioFocusPolicy.RestoreIfPlayingBefore, label = "Restore If Playing Before", description = "Resumes only if it was playing before the interruption."),
+    PolicyOption(value = AudioFocusPolicy.AlwaysResume, label = "Always Resume", description = "Always resumes after focus returns."),
+    PolicyOption(value = AudioFocusPolicy.PauseAndStayPaused, label = "Pause & Stay Paused", description = "Requires manual resume after focus loss.")
 )
 
 val headphonesPolicyOptions = listOf(
-    PolicyOption(HeadphonesPolicy.Ignore, "Ignore", "Headphone changes are ignored."),
-    PolicyOption(HeadphonesPolicy.PauseAndRequireManualResume, "Pause & Require Manual Resume", "Pauses on disconnect, no auto-resume."),
-    PolicyOption(HeadphonesPolicy.PauseAndRestoreOnReconnect, "Pause & Restore on Reconnect", "Pauses on disconnect, resumes on reconnect if playing before."),
-    PolicyOption(HeadphonesPolicy.ContinuePlayback, "Continue Playback", "Playback continues after disconnect.")
+    PolicyOption(value = HeadphonesPolicy.Ignore, label = "Ignore", description = "Headphone changes are ignored."),
+    PolicyOption(value = HeadphonesPolicy.PauseAndRequireManualResume, label = "Pause & Require Manual Resume", description = "Pauses on disconnect, no auto-resume."),
+    PolicyOption(value = HeadphonesPolicy.PauseAndRestoreOnReconnect, label = "Pause & Restore on Reconnect", description = "Pauses on disconnect, resumes on reconnect if playing before."),
+    PolicyOption(value = HeadphonesPolicy.ContinuePlayback, label = "Continue Playback", description = "Playback continues after disconnect.")
 )
 @Composable
 fun ToggleRow(
     title: String,
     checked: Boolean,
-    onChange: (Boolean) -> Unit
+    onChange: (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier

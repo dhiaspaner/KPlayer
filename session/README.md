@@ -131,12 +131,7 @@ does **not** imply playback should resume. That decision belongs to the policy e
 - Focus gain type derives from `coexistence` alone (`focusPlanFor`): `GAIN_TRANSIENT_MAY_DUCK` for
   `Duck`, `GAIN` otherwise. `Mix` holds no request at all, so it neither interrupts nor is
   interrupted. The mode is not consulted.
-- `setWillPauseWhenDucked(false)`, always, and *not* derived from `AudioCoexistence` — the two point
-  in opposite directions. `AudioCoexistence` says how we treat other apps; this says how we react to
-  being ducked, and `true` means "don't duck me, send `LOSS_TRANSIENT` and I'll pause". It used to
-  be `coexistence != Duck`, so the default `Exclusive` config asked never to be told about ducking:
-  `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` stopped arriving, the whole `DuckBegan`/`DuckEnded` machine
-  was dead on API 26+, and `DuckPolicy.LowerVolume` — the library default — silently became a pause.
+- API 26+ requests callback handling for duckable losses. KPlayer applies the configured duck policy and restores the latest manual volume. Allowing system automatic ducking can suppress the callback for eligible playback. [Android audio focus](https://developer.android.com/media/optimize/audio-focus)
 - One subtlety worth knowing: `AUDIOFOCUS_GAIN` ends both a pause *and* a duck, so the session
   tracks which one is in progress to emit the matching "ended" event — and if a full loss arrives
   mid-duck it emits `DuckEnded` first, so volume is restored before the pause.
@@ -147,18 +142,7 @@ does **not** imply playback should resume. That decision belongs to the policy e
 
 - Configures and activates `AVAudioSession.sharedInstance()` on `acquire`, deactivating with
   `NotifyOthersOnDeactivation` on `release`.
-- Observes `AVAudioSessionInterruptionNotification`, mapping `.shouldResume` to
-  `systemAllowsResume`. `Ended` is emitted **unconditionally**, including when reactivation fails —
-  it is the only thing that clears `AudioFocusLoss` from the handler's active set, and withholding
-  it left the cause active with nothing able to end it, blocking every later auto-resume. A failed
-  reactivation is reported as `systemAllowsResume = false`, which is exactly what it means.
-- **Reactivation and the interruption lifecycle are separate concepts.** `reacquire()` re-applies
-  the last config and activates; it emits nothing. `UIApplicationDidBecomeActive` used to emit
-  `Ended(systemAllowsResume = true)` on every activation, so returning to the app cleared a focus
-  loss that had never ended — a player paused by a phone call could resume over the top of the call
-  as soon as the user glanced at the app. Foregrounding now recovers only when we are *actually*
-  interrupted (a `Began` was seen and no `Ended` followed), which is the concrete case the fallback
-  was written for: Siri can leave the session deactivated without ever posting an `Ended`.
+- Reports interruption begin and end notifications, including the OS resume hint. The policy processor reacquires only when resuming is appropriate. A foreground event alone cannot establish that a call has ended. An explicit play can request ownership from the OS.
 - Headphone disconnect is **not** handled here, the same as on Android: it arrives as an
   `AVAudioSessionRouteChangeNotification` in the hardware observer. Everything this session emits
   reaches the handler as `AudioFocusLoss`, so reporting a route change here judged an unplug
@@ -232,10 +216,10 @@ What the decorator actually changes:
 
 | Call | Behaviour |
 |---|---|
-| `load` / `play` | acquire audio ownership first; **if denied, nothing happens** |
+| `load` / `play` | Check active suppressions and audio ownership. Denial emits AudioSessionDenied and suppresses a prepared or preparing item |
 | `pause` | no release — pause is transient, so resume needn't re-arbitrate |
 | `stop` | releases ownership; the interruption subscription stays alive |
-| `release` | releases ownership, stops observers, releases the backend, cancels the scope |
+| `release` | releases ownership, stops observers, releases the backend and cancels owned child jobs |
 
 ## The interruption engine
 
@@ -282,22 +266,7 @@ Pass a `MutableStateFlow<InterruptionConfig>` and change it at any time — ever
 
 ### The decision rules
 
-`DefaultPlaybackInterruptionHandler` is two rules:
-
-**Began** — if the cause's policy pauses, record it in the active set and pause.
-The *first* interruption of a chain also captures `wasPlayingBeforeChain`.
-
-**Ended** — drop it from the active set, then auto-resume only if **all** of:
-
-1. the active set is now empty (nothing else still holds us paused),
-2. the player was playing when the chain started,
-3. the strictest policy seen across the chain permits it, and
-4. `audioSession.reacquire()` succeeds.
-
-That "resume only when the active set empties" rule is what makes stacked interruptions correct: a
-phone call that ends while the app is still backgrounded does **not** resume playback, because
-backgrounding is still active. Each policy maps to a `ResumePolicy` (`Always` <
-`WhenSystemAllows` < `Never`), and the chain takes `maxOf(...)` — the strictest wins.
+A configured interruption adds its cause to the active set and suppresses the managed player. A user pause or stop cancels the intention to resume. A later source inherits the latest intention. When the last cause ends, automatic resumption requires the current intent, the strictest policy encountered in the chain, the relevant system permission and a successful acquisition using the current session configuration. A denial can leave the player suppressed until manual play.
 
 Ducking is separate: it lowers volume and restores it, never touches the active set, and never
 pauses.

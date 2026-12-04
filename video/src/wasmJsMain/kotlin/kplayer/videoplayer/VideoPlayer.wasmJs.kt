@@ -16,8 +16,8 @@ actual fun VideoPlayer(
     audioSessionMode: AudioSessionMode,
 ): MediaPlayer<MediaSource, VideoPlayerState> = MediaPlayer {
     player { WebVideoPlayer() }
-    interruptionConfig(interruptionConfig)
-    mode(audioSessionMode)
+    interruptionConfig(config = interruptionConfig)
+    mode(mode = audioSessionMode)
 }
 
 /**
@@ -37,9 +37,13 @@ class WebVideoPlayer private constructor(
     onLoad = VideoOnLoad,
 ) {
 
+    init {
+        webEngine.transport = kplayer.core.player.BrowserTransport(dispatch = ::onAction) { state.value.positionMs }
+    }
+
     constructor(
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-    ) : this(HtmlVideoEngine(), scope)
+        scope: CoroutineScope = CoroutineScope(context = SupervisorJob() + Dispatchers.Main),
+    ) : this(webEngine = HtmlVideoEngine(), scope = scope)
 
     /**
      * The element that renders the video. Unlike the audio engine's, this one *must*

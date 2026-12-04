@@ -64,7 +64,7 @@ internal object ObjC {
      * made once here.
      */
     private val msgSendStructFn: Function =
-        if (System.getProperty("os.arch")?.lowercase()?.contains("aarch64") == true) {
+        if (System.getProperty("os.arch")?.lowercase()?.contains(other = "aarch64") == true) {
             msgSendFn
         } else {
             objc.getFunction("objc_msgSend_stret")
@@ -85,44 +85,76 @@ internal object ObjC {
     }
 
     @Synchronized
-    fun cls(name: String): Pointer = classes.getOrPut(name) {
+    fun cls(
+        name: String,
+    ): Pointer = classes.getOrPut(key = name) {
         getClassFn.invokePointer(arrayOf<Any>(name))
-            ?: error("Objective-C class $name not found")
+            ?: error(message = "Objective-C class $name not found")
     }
 
     @Synchronized
-    fun sel(name: String): Pointer = selectors.getOrPut(name) {
+    fun sel(
+        name: String,
+    ): Pointer = selectors.getOrPut(key = name) {
         selFn.invokePointer(arrayOf<Any>(name))
-            ?: error("selector $name could not be registered")
+            ?: error(message = "selector $name could not be registered")
     }
 
-    private fun args(target: Pointer, selector: String, extra: Array<out Any?>): Array<Any?> =
-        Array(extra.size + 2) { i ->
+    private fun args(
+        target: Pointer,
+        selector: String,
+        extra: Array<out Any?>,
+    ): Array<Any?> =
+        Array(size = extra.size + 2) { i ->
             when (i) {
                 0 -> target
-                1 -> sel(selector)
+                1 -> sel(name = selector)
                 else -> extra[i - 2]
             }
         }
 
-    fun send(target: Pointer, selector: String, vararg extra: Any?): Pointer? =
-        msgSendFn.invokePointer(args(target, selector, extra))
+    fun send(
+        target: Pointer,
+        selector: String,
+        vararg extra: Any?,
+    ): Pointer? =
+        msgSendFn.invokePointer(args(target = target, selector = selector, extra = extra))
 
-    fun sendVoid(target: Pointer, selector: String, vararg extra: Any?) {
-        msgSendFn.invokeVoid(args(target, selector, extra))
+    fun sendVoid(
+        target: Pointer,
+        selector: String,
+        vararg extra: Any?,
+    ) {
+        msgSendFn.invokeVoid(args(target = target, selector = selector, extra = extra))
     }
 
-    fun sendLong(target: Pointer, selector: String, vararg extra: Any?): Long =
-        msgSendFn.invokeLong(args(target, selector, extra))
+    fun sendLong(
+        target: Pointer,
+        selector: String,
+        vararg extra: Any?,
+    ): Long =
+        msgSendFn.invokeLong(args(target = target, selector = selector, extra = extra))
 
-    fun sendBoolean(target: Pointer, selector: String, vararg extra: Any?): Boolean =
-        sendLong(target, selector, *extra) != 0L
+    fun sendBoolean(
+        target: Pointer,
+        selector: String,
+        vararg extra: Any?,
+    ): Boolean =
+        sendLong(target = target, selector = selector, *extra) != 0L
 
-    fun sendFloat(target: Pointer, selector: String, vararg extra: Any?): Float =
-        msgSendFn.invokeFloat(args(target, selector, extra))
+    fun sendFloat(
+        target: Pointer,
+        selector: String,
+        vararg extra: Any?,
+    ): Float =
+        msgSendFn.invokeFloat(args(target = target, selector = selector, extra = extra))
 
-    fun sendTime(target: Pointer, selector: String, vararg extra: Any?): CMTime =
-        msgSendStructFn.invoke(CMTime::class.java, args(target, selector, extra)) as CMTime
+    fun sendTime(
+        target: Pointer,
+        selector: String,
+        vararg extra: Any?,
+    ): CMTime =
+        msgSendStructFn.invoke(CMTime::class.java, args(target = target, selector = selector, extra = extra)) as CMTime
 
     // ── Foundation conveniences ───────────────────────────────────────────────
 
@@ -132,18 +164,26 @@ internal object ObjC {
      * a JVM thread, so an autoreleased object would leak with no drain to reclaim
      * it. Callers must [release] it.
      */
-    fun nsString(value: String): Pointer =
-        send(send(cls("NSString"), "alloc")!!, "initWithUTF8String:", value)!!
+    fun nsString(
+        value: String,
+    ): Pointer =
+        send(target = send(target = cls(name = "NSString"), selector = "alloc")!!, selector = "initWithUTF8String:", value)!!
 
-    fun javaString(nsString: Pointer?): String? {
+    fun javaString(
+        nsString: Pointer?,
+    ): String? {
         if (nsString == null) return null
-        return send(nsString, "UTF8String")?.getString(0)
+        return send(target = nsString, selector = "UTF8String")?.getString(0)
     }
 
-    fun retain(obj: Pointer): Pointer = send(obj, "retain")!!
+    fun retain(
+        obj: Pointer,
+    ): Pointer = send(target = obj, selector = "retain")!!
 
-    fun release(obj: Pointer?) {
-        if (obj != null) sendVoid(obj, "release")
+    fun release(
+        obj: Pointer?,
+    ) {
+        if (obj != null) sendVoid(target = obj, selector = "release")
     }
 
     /**
@@ -154,13 +194,15 @@ internal object ObjC {
      * of these they are never reclaimed. Anything that must outlive the block has to
      * be [retain]ed inside it.
      */
-    inline fun <T> autoreleasing(block: () -> T): T {
-        val pool = send(cls("NSAutoreleasePool"), "alloc")!!
-        send(pool, "init")
+    inline fun <T> autoreleasing(
+        block: () -> T,
+    ): T {
+        val pool = send(target = cls(name = "NSAutoreleasePool"), selector = "alloc")!!
+        send(target = pool, selector = "init")
         return try {
             block()
         } finally {
-            sendVoid(pool, "drain")
+            sendVoid(target = pool, selector = "drain")
         }
     }
 }
@@ -206,12 +248,16 @@ internal class CMTime : Structure(), Structure.ByValue {
          * A time in seconds at a fixed 600 timescale — the classic QuickTime base,
          * divisible by 24, 25, 30 and 60, so common frame rates land exactly on it.
          */
-        fun fromSeconds(seconds: Double): CMTime = CMTime().apply {
+        fun fromSeconds(
+            seconds: Double,
+        ): CMTime = CMTime().apply {
             timescale = 600
             value = (seconds * timescale).toLong()
             flags = FLAG_VALID
         }
 
-        fun fromMillis(millis: Long): CMTime = fromSeconds(millis / 1000.0)
+        fun fromMillis(
+            millis: Long,
+        ): CMTime = fromSeconds(seconds = millis / 1000.0)
     }
 }

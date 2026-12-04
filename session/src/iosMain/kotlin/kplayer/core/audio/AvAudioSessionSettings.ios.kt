@@ -33,11 +33,11 @@ internal data class AvAudioSessionSettings(
  * combination outright (see [optionsFor]).
  */
 internal fun AudioSessionConfig.toAvSettings(): AvAudioSessionSettings {
-    val category = categoryFor(mode)
+    val category = categoryFor(mode = mode)
     return AvAudioSessionSettings(
         category = category,
-        mode = avModeFor(mode),
-        options = optionsFor(coexistence, output, category),
+        mode = avModeFor(mode = mode),
+        options = optionsFor(coexistence = coexistence, output = output, category = category),
     )
 }
 
@@ -47,7 +47,9 @@ internal fun AudioSessionConfig.toAvSettings(): AvAudioSessionSettings {
  * `.playAndRecord` costs a microphone permission prompt and routes to the
  * receiver by default.
  */
-private fun categoryFor(mode: AudioSessionMode): AVAudioSessionCategory =
+private fun categoryFor(
+    mode: AudioSessionMode,
+): AVAudioSessionCategory =
     when (mode) {
         AudioSessionMode.Music,
         AudioSessionMode.Speech,
@@ -57,7 +59,9 @@ private fun categoryFor(mode: AudioSessionMode): AVAudioSessionCategory =
         AudioSessionMode.VoiceCommunication -> AVAudioSessionCategoryPlayAndRecord
     }
 
-private fun avModeFor(mode: AudioSessionMode): AVAudioSessionMode =
+private fun avModeFor(
+    mode: AudioSessionMode,
+): AVAudioSessionMode =
     when (mode) {
         AudioSessionMode.Music -> AVAudioSessionModeDefault
         AudioSessionMode.Speech -> AVAudioSessionModeSpokenAudio

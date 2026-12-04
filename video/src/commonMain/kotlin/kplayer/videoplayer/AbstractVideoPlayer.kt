@@ -18,7 +18,7 @@ import kplayer.core.player.AbstractMediaPlayer
  *   became synchronous.
  */
 abstract class AbstractVideoPlayer(
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+    scope: CoroutineScope = CoroutineScope(context = SupervisorJob() + Dispatchers.Unconfined),
 ) : AbstractMediaPlayer<VideoPlayerState>(
     initialState = VideoPlayerState(),
     scope = scope,

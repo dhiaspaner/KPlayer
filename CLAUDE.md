@@ -50,7 +50,8 @@ Seven Gradle modules, all KMP:
 | `:video` | Video backends | Android (ExoPlayer), iOS (AVPlayer), JVM (AVFoundation/IMFMediaEngine/GStreamer via JNA) |
 | `:audio` | Audio-only backends | Android (ExoPlayer), iOS (AVPlayer), JVM stub |
 | `:ui` | Compose Multiplatform player UI (stub) | Android, JVM, iOS |
-| `:sample` | Compose Multiplatform demo app | Android + iOS |
+| `:studio` | KPlayer Studio app and component gallery | Android, iOS, JVM desktop, web |
+| `:sample` | Runnable Studio hosts | Android, iOS, JVM desktop, web |
 
 Dependency direction is strictly bottom-up:
 

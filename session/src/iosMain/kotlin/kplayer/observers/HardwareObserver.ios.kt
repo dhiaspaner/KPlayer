@@ -12,8 +12,10 @@ import kplayer.interruption.InterruptionCause
 import kplayer.interruption.InterruptionEvent
 import kplayer.interruption.PlaybackInterruptionHandler
 
-actual fun createHardwareObserver(handler: PlaybackInterruptionHandler): HardwareObserver =
-    IosHardwareObserver(handler)
+actual fun createHardwareObserver(
+    handler: PlaybackInterruptionHandler,
+): HardwareObserver =
+    IosHardwareObserver(handler = handler)
 
 /**
  * The **only** route-change observer in the library's iOS path.
@@ -54,12 +56,12 @@ internal class IosHardwareObserver(
             val reason = (userInfo[AVAudioSessionRouteChangeReasonKey] as? NSNumber)
                 ?.unsignedIntegerValue ?: return@addObserverForName
 
-            routeChangeInterruption(reason)?.let(handler::onEvent)
+            routeChangeInterruption(reason = reason)?.let(block = handler::onEvent)
         }
     }
 
     override fun stop() {
-        observer?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
+        observer?.let { NSNotificationCenter.defaultCenter.removeObserver(observer = it) }
         observer = null
     }
 }
@@ -78,13 +80,15 @@ internal class IosHardwareObserver(
  * Pulled out of the notification block so the classification can be tested
  * without an audio session, a player, or a device.
  */
-internal fun routeChangeInterruption(reason: AVAudioSessionRouteChangeReason): InterruptionEvent? =
+internal fun routeChangeInterruption(
+    reason: AVAudioSessionRouteChangeReason,
+): InterruptionEvent? =
     when (reason) {
         AVAudioSessionRouteChangeReasonOldDeviceUnavailable ->
-            InterruptionEvent.Began(InterruptionCause.HeadphonesDisconnected)
+            InterruptionEvent.Began(cause = InterruptionCause.HeadphonesDisconnected)
 
         AVAudioSessionRouteChangeReasonNewDeviceAvailable ->
-            InterruptionEvent.Ended(InterruptionCause.HeadphonesDisconnected)
+            InterruptionEvent.Ended(cause = InterruptionCause.HeadphonesDisconnected)
 
         else -> null
     }

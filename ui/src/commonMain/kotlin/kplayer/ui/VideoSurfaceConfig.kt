@@ -162,28 +162,8 @@ data class VideoSurfaceConfig(
     val showNativeSubtitles: Boolean = true,
 
     /**
-     * Lets the **platform** draw the transport controls instead of Compose.
-     *
-     * Android shows a Media3 `PlayerControlView`, iOS turns
-     * `AVPlayerViewController.showsPlaybackControls` back on. You get each
-     * platform's own play/pause, scrubber, timing, and — on iOS — the AirPlay,
-     * PiP and subtitle-track buttons, all matching the OS version the user is
-     * actually running.
-     *
-     * **This replaces the Compose overlay entirely.** When it is `true`,
-     * [FlexibleVideoPlayer] renders neither `controlsOverlay` nor its
-     * tap-to-toggle layer, and [PlayerUiStateHolder.controlsVisible] stops
-     * driving anything — the native controller owns its own visibility and
-     * auto-hide. Two stacked control sets would fight for the same taps, so this
-     * is an either/or rather than a layering.
-     *
-     * Default `false`: a replaceable Compose overlay is the reason this library
-     * exists. Reach for this when you want the platform's stock look for free,
-     * or as a reference to compare custom chrome against.
-     *
-     * Independent of [showNativeSubtitles] — captions and controls are separate
-     * decisions, and a Compose subtitle overlay still renders underneath native
-     * controls.
+     * Requests transport controls on the surface. SDK surfaces route their
+     * controls through MediaPlayer.onAction so session policy applies to each tap.
      */
     val showNativeControls: Boolean = false,
 
@@ -222,17 +202,7 @@ data class VideoSurfaceConfig(
      */
     val renderMode: VideoRenderMode = VideoRenderMode.Default,
 
-    /**
-     * Allows the system to move playback into Picture-in-Picture.
-     *
-     * **iOS only.** Maps to `AVPlayerViewController.allowsPictureInPicturePlayback`,
-     * which is genuinely a property of the video surface.
-     *
-     * Android has no equivalent here, and this flag does nothing there. PiP on
-     * Android is entered by the *Activity* (`enterPictureInPictureMode`) and
-     * declared in the manifest (`android:supportsPictureInPicture`), neither of
-     * which a view can reach or should try to. Drive it from your Activity and
-     * observe [PlayerUiStateHolder.isFullscreen] if you want the two coordinated.
-     */
-    val allowsPip: Boolean = true,
+    /** Reserved for source compatibility. AVKit PiP can issue transport outside session policy. */
+    @Deprecated(message = "The SDK surface disables AVKit PiP to keep transport under session policy")
+    val allowsPip: Boolean = false,
 )

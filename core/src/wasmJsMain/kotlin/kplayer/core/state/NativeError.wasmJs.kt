@@ -25,7 +25,9 @@ actual class NativeError private constructor(
      * `JsException` whose message carries the exception's `name`, which is exactly
      * what [toPlaybackError] classifies on.
      */
-    actual constructor(cause: Throwable?) : this(cause, cause?.message, null)
+    actual constructor(
+        cause: Throwable?,
+    ) : this(cause = cause, message = cause?.message, mediaErrorCode = null)
 
     companion object {
         /**
@@ -35,8 +37,11 @@ actual class NativeError private constructor(
          * — the spec's `message` is not reachable from Kotlin, and is empty in most
          * browsers anyway.
          */
-        fun mediaElement(code: Int?, message: String? = null): NativeError =
-            NativeError(null, message, code)
+        fun mediaElement(
+            code: Int?,
+            message: String? = null,
+        ): NativeError =
+            NativeError(cause = null, message = message, mediaErrorCode = code)
 
         /**
          * A rejected `play()` promise.
@@ -44,7 +49,9 @@ actual class NativeError private constructor(
          * `HTMLMediaElement.play()` rejects with a `JsAny` that is not a [Throwable],
          * so `.catch { }` has nothing but its text — which still carries the name.
          */
-        fun rejected(description: String?): NativeError = NativeError(null, description, null)
+        fun rejected(
+            description: String?,
+        ): NativeError = NativeError(cause = null, message = description, mediaErrorCode = null)
     }
 }
 
@@ -53,13 +60,13 @@ actual fun NativeError.toPlaybackError(): PlaybackError {
 
     // Four codes, each mapping onto exactly one variant.
     if (mediaErrorCode != null) return when (mediaErrorCode) {
-        MEDIA_ERR_ABORTED -> PlaybackError.Aborted(detail ?: "Loading aborted", cause)
-        MEDIA_ERR_NETWORK -> PlaybackError.Network(cause, detail ?: "Network error while loading media")
-        MEDIA_ERR_DECODE -> PlaybackError.Decoder(detail ?: "Media decoding failed", cause)
+        MEDIA_ERR_ABORTED -> PlaybackError.Aborted(message = detail ?: "Loading aborted", cause = cause)
+        MEDIA_ERR_NETWORK -> PlaybackError.Network(cause = cause, message = detail ?: "Network error while loading media")
+        MEDIA_ERR_DECODE -> PlaybackError.Decoder(message = detail ?: "Media decoding failed", cause = cause)
         MEDIA_ERR_SRC_NOT_SUPPORTED ->
-            PlaybackError.Source(detail ?: "Media source not supported by this browser", cause)
+            PlaybackError.Source(message = detail ?: "Media source not supported by this browser", cause = cause)
 
-        else -> PlaybackError.Unknown(detail ?: "Playback failed", cause)
+        else -> PlaybackError.Unknown(message = detail ?: "Playback failed", cause = cause)
     }
 
     // Matching on the text is not elegant, but the typed `DOMException` is not
@@ -69,14 +76,14 @@ actual fun NativeError.toPlaybackError(): PlaybackError {
         // Not a fault: nothing here heals without a tap, so a retry policy must give
         // up and let the UI put a play button on screen instead.
         "NotAllowedError" -> PlaybackError.PlaybackBlocked(
-            detail ?: "Playback needs a user gesture first",
-            cause,
+            message = detail ?: "Playback needs a user gesture first",
+            cause = cause,
         )
 
-        "AbortError" -> PlaybackError.Aborted(detail ?: "Playback aborted", cause)
-        "NotSupportedError" -> PlaybackError.Source(detail ?: "Media source not supported", cause)
-        "NetworkError" -> PlaybackError.Network(cause, detail ?: "Network error")
-        else -> PlaybackError.Unknown(detail ?: "Playback failed", cause)
+        "AbortError" -> PlaybackError.Aborted(message = detail ?: "Playback aborted", cause = cause)
+        "NotSupportedError" -> PlaybackError.Source(message = detail ?: "Media source not supported", cause = cause)
+        "NetworkError" -> PlaybackError.Network(cause = cause, message = detail ?: "Network error")
+        else -> PlaybackError.Unknown(message = detail ?: "Playback failed", cause = cause)
     }
 }
 

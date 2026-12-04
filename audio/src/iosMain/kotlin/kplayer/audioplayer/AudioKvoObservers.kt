@@ -36,7 +36,7 @@ internal class AudioItemStatusObserver(
         if (keyPath != "status") return
         // Read the item rather than the change dictionary: the raw value is an
         // NSNumber, and the item's typed `status` property is what we want.
-        (ofObject as? AVPlayerItem)?.status?.let(onStatusChange)
+        (ofObject as? AVPlayerItem)?.status?.let(block = onStatusChange)
     }
 }
 
@@ -52,7 +52,7 @@ internal class AudioRateObserver(
         context: COpaquePointer?,
     ) {
         if (keyPath != "rate") return
-        val rate = (change?.get(NSKeyValueChangeNewKey) as? NSNumber)?.floatValue ?: return
+        val rate = (change?.get(key = NSKeyValueChangeNewKey) as? NSNumber)?.floatValue ?: return
         onRateChange(rate)
     }
 }
@@ -72,7 +72,26 @@ internal class AudioBufferingObserver(
         // A BOOL arrives boxed as NSNumber, not as a Kotlin Boolean — casting
         // straight to Boolean silently yields null and the callback never fires.
         val likelyToKeepUp =
-            (change?.get(NSKeyValueChangeNewKey) as? NSNumber)?.boolValue ?: return
+            (change?.get(key = NSKeyValueChangeNewKey) as? NSNumber)?.boolValue ?: return
         onLikelyToKeepUpChange(likelyToKeepUp)
+    }
+}
+
+
+@OptIn(ExperimentalForeignApi::class)
+internal class AudioTimeControlObserver(
+    private val reasonChanged: () -> Unit,
+    private val changed: (Int) -> Unit,
+) : NSObject(), NSKeyValueObservingProtocol {
+    override fun observeValueForKeyPath(
+        keyPath: String?,
+        ofObject: Any?,
+        change: Map<Any?, *>?,
+        context: COpaquePointer?,
+    ) {
+        if (keyPath == "reasonForWaitingToPlay") reasonChanged()
+        if (keyPath == "timeControlStatus") {
+            (change?.get(key = NSKeyValueChangeNewKey) as? NSNumber)?.intValue?.let(block = changed)
+        }
     }
 }

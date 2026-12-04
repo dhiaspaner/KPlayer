@@ -12,22 +12,27 @@ import android.media.AudioAttributes as PlatformAudioAttributes
  * what kind of content is playing — [AudioSessionMode] is the shared contract
  * that keeps them in step, so a new mode must be handled in both places.
  */
-internal fun usageFor(mode: AudioSessionMode): Int =
+internal fun usageFor(
+    mode: AudioSessionMode,
+): Int =
     when (mode) {
         AudioSessionMode.VoiceCommunication -> PlatformAudioAttributes.USAGE_VOICE_COMMUNICATION
-        else -> PlatformAudioAttributes.USAGE_MEDIA
+        AudioSessionMode.Music, AudioSessionMode.Speech, AudioSessionMode.Movie -> PlatformAudioAttributes.USAGE_MEDIA
     }
 
-internal fun contentTypeFor(mode: AudioSessionMode): Int =
+internal fun contentTypeFor(
+    mode: AudioSessionMode,
+): Int =
     when (mode) {
         AudioSessionMode.Music -> PlatformAudioAttributes.CONTENT_TYPE_MUSIC
-        AudioSessionMode.Speech -> PlatformAudioAttributes.CONTENT_TYPE_SPEECH
+        AudioSessionMode.Speech, AudioSessionMode.VoiceCommunication -> PlatformAudioAttributes.CONTENT_TYPE_SPEECH
         AudioSessionMode.Movie -> PlatformAudioAttributes.CONTENT_TYPE_MOVIE
-        AudioSessionMode.VoiceCommunication -> PlatformAudioAttributes.CONTENT_TYPE_SPEECH
     }
 
-internal fun platformAudioAttributesFor(mode: AudioSessionMode): PlatformAudioAttributes =
+internal fun platformAudioAttributesFor(
+    mode: AudioSessionMode,
+): PlatformAudioAttributes =
     PlatformAudioAttributes.Builder()
-        .setUsage(usageFor(mode))
-        .setContentType(contentTypeFor(mode))
+        .setUsage(usageFor(mode = mode))
+        .setContentType(contentTypeFor(mode = mode))
         .build()

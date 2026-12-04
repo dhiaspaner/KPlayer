@@ -2,5 +2,7 @@ package kplayer.interruption
 
 interface PlaybackInterruptionHandler {
 
-    fun onEvent(event: InterruptionEvent)
+    fun onEvent(
+        event: InterruptionEvent,
+    )
 }

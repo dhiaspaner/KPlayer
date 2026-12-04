@@ -8,6 +8,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
+import kplayer.core.event.PlaybackEvent
+import kplayer.core.state.PlaybackActivity
 import kplayer.core.player.EngineMediaPlayer
 import kplayer.core.player.PlaybackRetryPolicy
 import kplayer.core.state.MediaSource
@@ -37,9 +39,10 @@ import kotlin.time.Duration.Companion.seconds
  * the position-sync loop's `delay` still runs on virtual time, so [advanceTimeBy]
  * drives it.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EngineMediaPlayerTest {
 
-    private val source = MediaSource.Url("episode.mp3")
+    private val source = MediaSource.Url(value = "episode.mp3")
 
     private class Fixture(
         val engine: FakeMediaEngine,
@@ -52,10 +55,12 @@ class EngineMediaPlayerTest {
         fun close() = scopes.forEach { it.cancel() }
 
         /** Loads and reaches Playing, the way both real engines report it. */
-        fun reachPlaying(durationMs: Long = 100_000L) {
-            player.load(source)
-            engine.emitReady(durationMs)
-            engine.emitPlaying(true)
+        fun reachPlaying(
+            durationMs: Long = 100_000L,
+        ) {
+            player.load(source = source)
+            engine.emitReady(durationMs = durationMs)
+            engine.emitPlaying(isPlaying = true)
         }
     }
 
@@ -70,9 +75,9 @@ class EngineMediaPlayerTest {
         retryPolicy: PlaybackRetryPolicy = PlaybackRetryPolicy.None,
         body: TestScope.(Fixture) -> Unit,
     ): TestResult = runTest(timeout = 10.seconds) {
-        val engine = FakeMediaEngine(rejectSources)
-        val actionScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
-        val machineScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        val engine = FakeMediaEngine(rejectSources = rejectSources)
+        val actionScope = CoroutineScope(context = UnconfinedTestDispatcher(scheduler = testScheduler))
+        val machineScope = CoroutineScope(context = UnconfinedTestDispatcher(scheduler = testScheduler))
         val fixture = Fixture(
             engine = engine,
             player = EngineMediaPlayer(
@@ -94,269 +99,269 @@ class EngineMediaPlayerTest {
     // ── Wiring ────────────────────────────────────────────────────────────────
 
     @Test
-    fun `an event reported before the first command is not lost`() = withPlayer { f ->
+    fun anEventReportedBeforeTheFirstCommandIsNotLost() = withPlayer { f ->
         // The engine's flow does not replay, so the player has to be subscribed by
         // the time its constructor returns. A subscription merely scheduled on the
         // action scope would drop this — and with it any fault a native player
         // reports while it is still being built.
-        f.engine.emitError("engine died on construction")
+        f.engine.emitError(message = "engine died on construction")
 
-        assertEquals(PlaybackStatus.Error, f.state.status)
-        assertEquals(emptyList(), f.engine.calls)
+        assertEquals(expected = PlaybackStatus.Error, actual = f.state.status)
+        assertEquals(expected = emptyList(), actual = f.engine.calls)
     }
 
     // ── Load ──────────────────────────────────────────────────────────────────
 
     @Test
-    fun `load sets the source then prepares`() = withPlayer { f ->
-        f.player.load(source)
+    fun loadSetsTheSourceThenPrepares() = withPlayer { f ->
+        f.player.load(source = source)
 
-        assertEquals(listOf("setSource($source)", "prepare"), f.engine.calls)
-        assertEquals(PlaybackStatus.Buffering, f.state.status)
-        assertEquals(source, f.state.source)
+        assertEquals(expected = listOf("setSource($source)", "prepare"), actual = f.engine.calls)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = f.state.status)
+        assertEquals(expected = source, actual = f.state.source)
     }
 
     @Test
-    fun `a source the engine rejects fails instead of hanging in buffering`() =
-        withPlayer(rejectSources = setOf(source)) { f ->
-            f.player.load(source)
+    fun aSourceTheEngineRejectsFailsInsteadOfHangingInBuffering() =
+        withPlayer(rejectSources = setOf(element = source)) { f ->
+            f.player.load(source = source)
 
             // The regression this guards: announcing LoadRequested before validating
             // would strand the player in Buffering with nothing to complete it.
-            assertEquals(PlaybackStatus.Error, f.state.status)
-            assertEquals("Invalid source: $source", f.state.errorMessage)
+            assertEquals(expected = PlaybackStatus.Error, actual = f.state.status)
+            assertEquals(expected = "Invalid source: $source", actual = f.state.errorMessage)
             // A source the engine cannot represent is a bad source, not a mystery:
             // the classification is what stops a retry policy from trying again.
-            assertIs<PlaybackError.Source>(f.state.error)
-            assertEquals(0, f.engine.prepareCount)
+            assertIs<PlaybackError.Source>(value = f.state.error)
+            assertEquals(expected = 0, actual = f.engine.prepareCount)
         }
 
     // ── Auto-play ─────────────────────────────────────────────────────────────
 
     @Test
-    fun `ready auto-plays when playWhenReady and records duration`() = withPlayer { f ->
-        f.player.load(source)
+    fun readyAutoPlaysWhenPlayWhenReadyAndRecordsDuration() = withPlayer { f ->
+        f.player.load(source = source)
         f.engine.emitReady(durationMs = 100_000)
 
-        assertTrue(f.state.playWhenReady)
-        assertEquals(1, f.engine.playCount)
-        assertEquals(100_000L, f.state.durationMs)
+        assertTrue(actual = f.state.playWhenReady)
+        assertEquals(expected = 1, actual = f.engine.playCount)
+        assertEquals(expected = 100_000L, actual = f.state.durationMs)
         // Still Ready, not Playing: status follows the engine's confirmation, never
         // the command we issued.
-        assertEquals(PlaybackStatus.Ready, f.state.status)
+        assertEquals(expected = PlaybackStatus.Ready, actual = f.state.status)
 
-        f.engine.emitPlaying(true)
-        assertEquals(PlaybackStatus.Playing, f.state.status)
+        f.engine.emitPlaying(isPlaying = true)
+        assertEquals(expected = PlaybackStatus.Playing, actual = f.state.status)
     }
 
     @Test
-    fun `a live stream reports zero duration without failing`() = withPlayer { f ->
-        f.player.load(source)
+    fun aLiveStreamReportsZeroDurationWithoutFailing() = withPlayer { f ->
+        f.player.load(source = source)
         f.engine.emitReady(durationMs = 0)
 
-        assertEquals(PlaybackStatus.Ready, f.state.status)
-        assertEquals(0L, f.state.durationMs)
+        assertEquals(expected = PlaybackStatus.Ready, actual = f.state.status)
+        assertEquals(expected = 0L, actual = f.state.durationMs)
     }
 
     // ── Buffering ─────────────────────────────────────────────────────────────
 
     @Test
-    fun `repeated buffering reports are inert`() = withPlayer { f ->
+    fun repeatedBufferingReportsAreInert() = withPlayer { f ->
         f.reachPlaying()
 
-        f.engine.emitBuffering(true)
+        f.engine.emitBuffering(isBuffering = true)
         val afterFirst = f.state
-        assertEquals(PlaybackStatus.Buffering, afterFirst.status)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = afterFirst.status)
 
         // A real engine re-enters buffering freely; only the first report may move
         // us, and the rest must not produce a second BufferingStarted.
-        f.engine.emitBuffering(true)
-        f.engine.emitBuffering(true)
+        f.engine.emitBuffering(isBuffering = true)
+        f.engine.emitBuffering(isBuffering = true)
 
-        assertEquals(afterFirst, f.state)
+        assertEquals(expected = afterFirst, actual = f.state)
     }
 
     @Test
-    fun `ready after a stall resumes at the same position`() = withPlayer { f ->
+    fun readyAfterAStallResumesAtTheSamePosition() = withPlayer { f ->
         f.reachPlaying()
         f.engine.positionMs = 50_000
-        advanceTimeBy(600)
+        advanceTimeBy(delayTimeMillis = 600)
 
-        f.engine.emitBuffering(true)
-        assertEquals(PlaybackStatus.Buffering, f.state.status)
+        f.engine.emitBuffering(isBuffering = true)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = f.state.status)
 
-        f.engine.emitReady(100_000)
-        f.engine.emitPlaying(true)
+        f.engine.emitReady(durationMs = 100_000)
+        f.engine.emitPlaying(isPlaying = true)
 
-        assertEquals(PlaybackStatus.Playing, f.state.status)
-        assertEquals(50_000L, f.state.positionMs)
+        assertEquals(expected = PlaybackStatus.Playing, actual = f.state.status)
+        assertEquals(expected = 50_000L, actual = f.state.positionMs)
     }
 
     // ── Position sync ─────────────────────────────────────────────────────────
 
     @Test
-    fun `position syncs from the engine while playing and stops on pause`() = withPlayer { f ->
+    fun positionSyncsFromTheEngineWhilePlayingAndStopsOnPause() = withPlayer { f ->
         f.reachPlaying()
 
         f.engine.positionMs = 1_000
-        advanceTimeBy(600)
-        assertEquals(1_000L, f.state.positionMs)
+        advanceTimeBy(delayTimeMillis = 600)
+        assertEquals(expected = 1_000L, actual = f.state.positionMs)
 
         f.engine.positionMs = 2_000
-        advanceTimeBy(500)
-        assertEquals(2_000L, f.state.positionMs)
+        advanceTimeBy(delayTimeMillis = 500)
+        assertEquals(expected = 2_000L, actual = f.state.positionMs)
 
-        f.engine.emitPlaying(false)
-        assertEquals(PlaybackStatus.Paused, f.state.status)
+        f.engine.emitPlaying(isPlaying = false)
+        assertEquals(expected = PlaybackStatus.Paused, actual = f.state.status)
 
         // Loop cancelled: further engine movement is no longer picked up.
         f.engine.positionMs = 9_000
-        advanceTimeBy(2_000)
-        assertEquals(2_000L, f.state.positionMs)
+        advanceTimeBy(delayTimeMillis = 2_000)
+        assertEquals(expected = 2_000L, actual = f.state.positionMs)
     }
 
     @Test
-    fun `position sync stops at completion`() = withPlayer { f ->
+    fun positionSyncStopsAtCompletion() = withPlayer { f ->
         f.reachPlaying()
 
         f.engine.emitCompleted()
-        assertEquals(PlaybackStatus.Completed, f.state.status)
+        assertEquals(expected = PlaybackStatus.Completed, actual = f.state.status)
         // Completion is the end of the media by definition, so the position says
         // so rather than keeping wherever the polling interval last landed.
-        assertEquals(100_000L, f.state.positionMs)
+        assertEquals(expected = 100_000L, actual = f.state.positionMs)
 
         // Loop cancelled: the engine moving on its own is no longer picked up.
         f.engine.positionMs = 99_000
-        advanceTimeBy(2_000)
-        assertEquals(100_000L, f.state.positionMs)
+        advanceTimeBy(delayTimeMillis = 2_000)
+        assertEquals(expected = 100_000L, actual = f.state.positionMs)
     }
 
     @Test
-    fun `restarting after completion rewinds and plays again`() = withPlayer { f ->
+    fun restartingAfterCompletionRewindsAndPlaysAgain() = withPlayer { f ->
         f.reachPlaying()
         f.engine.emitCompleted()
-        assertEquals(100_000L, f.state.positionMs)
+        assertEquals(expected = 100_000L, actual = f.state.positionMs)
 
         // What a Restart button does. The regression this guards: Completed
         // accepted nothing but a reload, so the seek was dropped and the seek bar
         // stayed pinned at the end while the media played from the beginning.
-        f.player.seekTo(0)
-        assertEquals(0L, f.state.positionMs)
+        f.player.seekTo(positionMs = 0)
+        assertEquals(expected = 0L, actual = f.state.positionMs)
 
         f.player.play()
-        f.engine.emitPlaying(true)
-        assertEquals(PlaybackStatus.Playing, f.state.status)
+        f.engine.emitPlaying(isPlaying = true)
+        assertEquals(expected = PlaybackStatus.Playing, actual = f.state.status)
 
         f.engine.positionMs = 3_000
-        advanceTimeBy(600)
-        assertEquals(3_000L, f.state.positionMs)
+        advanceTimeBy(delayTimeMillis = 600)
+        assertEquals(expected = 3_000L, actual = f.state.positionMs)
     }
 
     @Test
-    fun `seek reports the target immediately`() = withPlayer { f ->
+    fun seekReportsTheTargetImmediately() = withPlayer { f ->
         f.reachPlaying()
 
-        f.player.seekTo(42_000)
+        f.player.seekTo(positionMs = 42_000)
 
-        assertEquals(42_000L, f.engine.lastSeekMs)
-        assertEquals(42_000L, f.state.positionMs)
+        assertEquals(expected = 42_000L, actual = f.engine.lastSeekMs)
+        assertEquals(expected = 42_000L, actual = f.state.positionMs)
     }
 
     // ── Transport ─────────────────────────────────────────────────────────────
 
     @Test
-    fun `stop pauses and rewinds and resets position`() = withPlayer { f ->
+    fun stopPausesAndRewindsAndResetsPosition() = withPlayer { f ->
         f.reachPlaying()
         f.engine.positionMs = 30_000
-        advanceTimeBy(600)
-        assertEquals(30_000L, f.state.positionMs)
+        advanceTimeBy(delayTimeMillis = 600)
+        assertEquals(expected = 30_000L, actual = f.state.positionMs)
 
         f.player.stop()
 
-        assertEquals(PlaybackStatus.Stopped, f.state.status)
-        assertEquals(0L, f.state.positionMs)
-        assertEquals(0L, f.engine.lastSeekMs)
-        assertEquals(1, f.engine.pauseCount)
+        assertEquals(expected = PlaybackStatus.Stopped, actual = f.state.status)
+        assertEquals(expected = 0L, actual = f.state.positionMs)
+        assertEquals(expected = 0L, actual = f.engine.lastSeekMs)
+        assertEquals(expected = 1, actual = f.engine.pauseCount)
     }
 
     @Test
-    fun `release pauses then releases the engine`() = withPlayer { f ->
+    fun releasePausesThenReleasesTheEngine() = withPlayer { f ->
         f.reachPlaying()
 
         f.player.release()
 
-        assertTrue(f.engine.released)
-        assertEquals(PlaybackStatus.Released, f.state.status)
+        assertTrue(actual = f.engine.released)
+        assertEquals(expected = PlaybackStatus.Released, actual = f.state.status)
         // Paused before released, so the engine never tears down mid-playback.
-        assertTrue(f.engine.calls.indexOf("pause") < f.engine.calls.indexOf("release"))
+        assertTrue(actual = f.engine.calls.indexOf(element = "pause") < f.engine.calls.indexOf(element = "release"))
     }
 
     @Test
-    fun `volume is clamped before reaching the engine`() = withPlayer { f ->
-        f.player.setVolume(2f)
-        assertEquals(1f, f.engine.volume)
-        assertEquals(1f, f.state.volume)
+    fun volumeIsClampedBeforeReachingTheEngine() = withPlayer { f ->
+        f.player.setVolume(volume = 2f)
+        assertEquals(expected = 1f, actual = f.engine.volume)
+        assertEquals(expected = 1f, actual = f.state.volume)
 
-        f.player.setVolume(-1f)
-        assertEquals(0f, f.engine.volume)
-        assertEquals(0f, f.state.volume)
+        f.player.setVolume(volume = -1f)
+        assertEquals(expected = 0f, actual = f.engine.volume)
+        assertEquals(expected = 0f, actual = f.state.volume)
     }
 
     @Test
-    fun `speed reaches the engine and the state`() = withPlayer { f ->
-        f.player.setPlaybackSpeed(1.5f)
+    fun speedReachesTheEngineAndTheState() = withPlayer { f ->
+        f.player.setPlaybackSpeed(speed = 1.5f)
 
-        assertEquals(1.5f, f.engine.speed)
-        assertEquals(1.5f, f.state.playbackSpeed)
+        assertEquals(expected = 1.5f, actual = f.engine.speed)
+        assertEquals(expected = 1.5f, actual = f.state.playbackSpeed)
     }
 
     // ── Failure ───────────────────────────────────────────────────────────────
 
     @Test
-    fun `an error mid-buffer surfaces and stops syncing`() = withPlayer { f ->
+    fun anErrorMidBufferSurfacesAndStopsSyncing() = withPlayer { f ->
         f.reachPlaying()
-        f.engine.emitBuffering(true)
+        f.engine.emitBuffering(isBuffering = true)
 
-        f.engine.emitError("Network died")
+        f.engine.emitError(message = "Network died")
 
-        assertEquals(PlaybackStatus.Error, f.state.status)
-        assertEquals("Network died", f.state.errorMessage)
+        assertEquals(expected = PlaybackStatus.Error, actual = f.state.status)
+        assertEquals(expected = "Network died", actual = f.state.errorMessage)
 
         f.engine.positionMs = 77_000
-        advanceTimeBy(2_000)
-        assertEquals(0L, f.state.positionMs)
+        advanceTimeBy(delayTimeMillis = 2_000)
+        assertEquals(expected = 0L, actual = f.state.positionMs)
     }
 
     @Test
-    fun `completion straight after a pause still completes`() = withPlayer { f ->
+    fun completionStraightAfterAPauseStillCompletes() = withPlayer { f ->
         f.reachPlaying()
 
         // The ordering ExoAudioEngine suppresses and AvAudioEngine can still
         // produce: not-playing immediately followed by end-of-media.
-        f.engine.emitPlaying(false)
+        f.engine.emitPlaying(isPlaying = false)
         f.engine.emitCompleted()
 
-        assertEquals(PlaybackStatus.Completed, f.state.status)
+        assertEquals(expected = PlaybackStatus.Completed, actual = f.state.status)
     }
 
     @Test
-    fun `loading again after an error clears it`() = withPlayer { f ->
-        f.player.load(source)
-        f.engine.emitError("Network died")
+    fun loadingAgainAfterAnErrorClearsIt() = withPlayer { f ->
+        f.player.load(source = source)
+        f.engine.emitError(message = "Network died")
 
-        val next = MediaSource.Url("next.mp3")
-        f.player.load(next)
+        val next = MediaSource.Url(value = "next.mp3")
+        f.player.load(source = next)
 
-        assertEquals(PlaybackStatus.Buffering, f.state.status)
-        assertNull(f.state.errorMessage)
-        assertEquals(next, f.state.source)
-        assertFalse(f.engine.released)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = f.state.status)
+        assertNull(actual = f.state.errorMessage)
+        assertEquals(expected = next, actual = f.state.source)
+        assertFalse(actual = f.engine.released)
     }
 
     // ── The error boundary ────────────────────────────────────────────────────
 
     @Test
-    fun `an action that throws becomes a described failure instead of escaping`() =
+    fun anActionThatThrowsBecomesADescribedFailureInsteadOfEscaping() =
         withPlayer { f ->
             f.engine.throwingCalls += "play"
 
@@ -364,13 +369,13 @@ class EngineMediaPlayerTest {
 
             // Uncaught, this would have died inside the action scope and left the
             // player silently stuck in Ready.
-            assertEquals(PlaybackStatus.Error, f.state.status)
-            assertIs<PlaybackError.Unknown>(f.state.error)
-            assertEquals("play failed", f.state.errorMessage)
+            assertEquals(expected = PlaybackStatus.Error, actual = f.state.status)
+            assertIs<PlaybackError.Unknown>(value = f.state.error)
+            assertEquals(expected = "play failed", actual = f.state.errorMessage)
         }
 
     @Test
-    fun `a cancellation is not mistaken for a playback failure`() = withPlayer { f ->
+    fun aCancellationIsNotMistakenForAPlaybackFailure() = withPlayer { f ->
         f.engine.throwingCalls += "play"
         f.engine.throwableFor = { CancellationException(it) }
 
@@ -379,21 +384,21 @@ class EngineMediaPlayerTest {
         // The regression `runCatching` invites: it catches CancellationException
         // like any other throwable, which would report an Error nobody hit and stop
         // release() from tearing the player down.
-        assertEquals(PlaybackStatus.Idle, f.state.status)
-        assertNull(f.state.error)
+        assertEquals(expected = PlaybackStatus.Idle, actual = f.state.status)
+        assertNull(actual = f.state.error)
     }
 
     @Test
-    fun `the boundary survives the failure and keeps taking actions`() = withPlayer { f ->
+    fun theBoundarySurvivesTheFailureAndKeepsTakingActions() = withPlayer { f ->
         f.engine.throwingCalls += "play"
         f.player.play()
 
         f.engine.throwingCalls -= "play"
-        f.player.load(source)
+        f.player.load(source = source)
 
         // The action scope was not cancelled by the throw, so the next command runs.
-        assertEquals(PlaybackStatus.Buffering, f.state.status)
-        assertNull(f.state.error)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = f.state.status)
+        assertNull(actual = f.state.error)
     }
 
     /**
@@ -403,151 +408,409 @@ class EngineMediaPlayerTest {
      * the stack that actually broke rather than a string copied out of it.
      */
     @Test
-    fun `a described failure carries the throwable it came from`() = withPlayer { f ->
+    fun aDescribedFailureCarriesTheThrowableItCameFrom() = withPlayer { f ->
         val thrown = IllegalStateException("codec went away")
         f.engine.throwingCalls += "setVolume"
         f.engine.throwableFor = { thrown }
 
-        f.player.setVolume(0.4f)
+        f.player.setVolume(volume = 0.4f)
 
-        assertIs<PlaybackError.Unknown>(f.state.error)
-        assertSame(thrown, f.state.error?.cause)
+        assertIs<PlaybackError.Unknown>(value = f.state.error)
+        assertSame(expected = thrown, actual = f.state.error?.cause)
     }
 
     // ── Retry ─────────────────────────────────────────────────────────────────
 
     @Test
-    fun `by default nothing is retried`() = withPlayer { f ->
+    fun byDefaultNothingIsRetried() = withPlayer { f ->
         f.engine.throwingCalls += "prepare"
 
-        f.player.load(source)
-        advanceTimeBy(60_000)
+        f.player.load(source = source)
+        advanceTimeBy(delayTimeMillis = 60_000)
 
-        assertEquals(PlaybackStatus.Error, f.state.status)
-        assertEquals(1, f.engine.calls.count { it == "prepare" })
+        assertEquals(expected = PlaybackStatus.Error, actual = f.state.status)
+        assertEquals(expected = 1, actual = f.engine.calls.count { it == "prepare" })
     }
 
     @Test
-    fun `release cancels an earlier commands pending native retry`() = withPlayer(
+    fun releaseCancelsAnEarlierCommandsPendingNativeRetry() = withPlayer(
         retryPolicy = PlaybackRetryPolicy.transient(maxAttempts = 3, initialDelay = 500.milliseconds),
     ) { f ->
         f.engine.throwingCalls += "seekTo"
-        f.player.seekTo(42000L)
+        f.player.seekTo(positionMs = 42000L)
         f.player.release()
-        advanceTimeBy(2000)
-        assertEquals(listOf(42000L), f.engine.calls.seeks())
-        assertEquals(PlaybackStatus.Released, f.state.status)
+        advanceTimeBy(delayTimeMillis = 2000)
+        assertEquals(expected = listOf(element = 42000L), actual = f.engine.calls.seeks())
+        assertEquals(expected = PlaybackStatus.Released, actual = f.state.status)
     }
 
     @Test
-    fun `a retry re-executes the very action that failed`() = withPlayer(
+    fun aRetryReExecutesTheVeryActionThatFailed() = withPlayer(
         retryPolicy = PlaybackRetryPolicy.transient(maxAttempts = 3, initialDelay = 500.milliseconds),
     ) { f ->
         f.engine.throwingCalls += "seekTo"
 
-        f.player.seekTo(42_000)
-        assertEquals(listOf(42_000L), f.engine.calls.seeks())
+        f.player.seekTo(positionMs = 42_000)
+        assertEquals(expected = listOf(element = 42_000L), actual = f.engine.calls.seeks())
 
         // Same action, same argument — the policy never had to know how to rebuild it.
-        advanceTimeBy(600)
-        assertEquals(listOf(42_000L, 42_000L), f.engine.calls.seeks())
+        advanceTimeBy(delayTimeMillis = 600)
+        assertEquals(expected = listOf(42_000L, 42_000L), actual = f.engine.calls.seeks())
     }
 
     @Test
-    fun `a retry budget is spent and then the failure stands`() = withPlayer(
+    fun aRetryBudgetIsSpentAndThenTheFailureStands() = withPlayer(
         retryPolicy = PlaybackRetryPolicy.transient(maxAttempts = 3, initialDelay = 500.milliseconds),
     ) { f ->
         f.engine.throwingCalls += "play"
 
         f.player.play()
-        assertEquals(1, f.engine.calls.count { it == "play" })
+        assertEquals(expected = 1, actual = f.engine.calls.count { it == "play" })
 
-        advanceTimeBy(600)
-        assertEquals(2, f.engine.calls.count { it == "play" })
+        advanceTimeBy(delayTimeMillis = 600)
+        assertEquals(expected = 2, actual = f.engine.calls.count { it == "play" })
 
         // Backoff doubles, so the second wait is 1000ms.
-        advanceTimeBy(1_100)
-        assertEquals(3, f.engine.calls.count { it == "play" })
+        advanceTimeBy(delayTimeMillis = 1_100)
+        assertEquals(expected = 3, actual = f.engine.calls.count { it == "play" })
 
-        advanceTimeBy(60_000)
-        assertEquals(3, f.engine.calls.count { it == "play" })
-        assertEquals(PlaybackStatus.Error, f.state.status)
+        advanceTimeBy(delayTimeMillis = 60_000)
+        assertEquals(expected = 3, actual = f.engine.calls.count { it == "play" })
+        assertEquals(expected = PlaybackStatus.Error, actual = f.state.status)
     }
 
     @Test
-    fun `a retry that works leaves no trace of the failure`() = withPlayer(
+    fun aRetryThatWorksLeavesNoTraceOfTheFailure() = withPlayer(
         retryPolicy = PlaybackRetryPolicy.transient(initialDelay = 500.milliseconds),
     ) { f ->
         f.engine.throwingCalls += "prepare"
-        f.player.load(source)
-        assertEquals(PlaybackStatus.Error, f.state.status)
+        f.player.load(source = source)
+        assertEquals(expected = PlaybackStatus.Error, actual = f.state.status)
 
         f.engine.throwingCalls -= "prepare"
-        advanceTimeBy(600)
-        assertEquals(PlaybackStatus.Buffering, f.state.status)
+        advanceTimeBy(delayTimeMillis = 600)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = f.state.status)
 
         f.engine.emitReady(durationMs = 100_000)
-        assertEquals(PlaybackStatus.Ready, f.state.status)
-        assertNull(f.state.error)
+        assertEquals(expected = PlaybackStatus.Ready, actual = f.state.status)
+        assertNull(actual = f.state.error)
     }
 
     @Test
-    fun `a failure the policy calls permanent is not retried`() = withPlayer(
-        rejectSources = setOf(source),
+    fun explicitPlayAfterARejectedReplacementCannotStartTheOutgoingItem() = withPlayer(
+        rejectSources = setOf(element = MediaSource.Url(value = "invalid")),
+    ) { f ->
+        f.reachPlaying()
+        val oldPlayCount = f.engine.playCount
+        val rejected = MediaSource.Url(value = "invalid")
+        f.player.load(source = rejected)
+        f.player.play()
+        assertEquals(expected = rejected, actual = f.state.source)
+        assertEquals(expected = PlaybackStatus.Error, actual = f.state.status)
+        assertEquals(expected = oldPlayCount, actual = f.engine.playCount)
+        assertEquals(expected = 2, actual = f.engine.calls.count { it == "setSource($rejected)" })
+    }
+
+    @Test
+    fun recoveryUsesTheLiveEdgeForDvrAndRestoresVodPosition() = withPlayer(
         retryPolicy = PlaybackRetryPolicy.transient(initialDelay = 500.milliseconds),
     ) { f ->
-        f.player.load(source)
-        advanceTimeBy(60_000)
-
-        // PlaybackError.Source: the same URL will be just as invalid in 500ms.
-        assertEquals(1, f.engine.calls.count { it.startsWith("setSource") })
-        assertEquals(PlaybackStatus.Error, f.state.status)
+        for (live in listOf(true, false)) {
+            f.player.load(source = source)
+            f.engine.reporter.reportReady(durationMs = 60_000, isLive = live)
+            f.engine.positionMs = 24_000
+            f.engine.emitPlaying(isPlaying = true)
+            assertEquals(expected = 24_000L, actual = f.state.positionMs)
+            f.engine.emitError(error = PlaybackError.Network(message = "lost connection"))
+            advanceTimeBy(delayTimeMillis = 600)
+            f.engine.reporter.reportReady(durationMs = 60_000, isLive = live)
+            assertEquals(expected = live, actual = f.state.details.isLive)
+            assertEquals(expected = if (live) null else 24_000L, actual = f.engine.lastSeekMs)
+        }
     }
 
     @Test
-    fun `an engine fault takes the same route as a thrown one`() = withPlayer(
+    fun explicitSeekDuringLiveRecoveryIsAppliedToTheNewWindow() = withPlayer(
+        retryPolicy = PlaybackRetryPolicy.transient(initialDelay = 500.milliseconds),
+    ) { f ->
+        f.player.load(source = source)
+        f.engine.reporter.reportReady(durationMs = 60_000, isLive = true)
+        f.engine.emitError(error = PlaybackError.Network(message = "lost connection"))
+        f.player.seekTo(positionMs = 8_000)
+        advanceTimeBy(delayTimeMillis = 600)
+        f.engine.reporter.reportReady(durationMs = 60_000, isLive = true)
+        assertEquals(expected = 8_000L, actual = f.engine.lastSeekMs)
+    }
+
+    @Test
+    fun nativeWaitingRetainsItsReasonAndDoesNotImplyBufferStarvation() = withPlayer { f ->
+        f.reachPlaying()
+        f.engine.reporter.report(event = PlaybackEvent.NativeWaiting(reason = "coordinated playback"))
+        assertTrue(actual = f.state.playWhenReady)
+        assertFalse(actual = f.state.details.buffering)
+        assertEquals(expected = PlaybackActivity.Waiting, actual = f.state.details.activity)
+        f.engine.emitBuffering(isBuffering = true)
+        f.engine.reporter.report(event = PlaybackEvent.NativeWaiting(reason = "minimizing stalls"))
+        f.engine.emitBuffering(isBuffering = false)
+        assertEquals(expected = PlaybackActivity.Waiting, actual = f.state.details.activity)
+        assertEquals(expected = "minimizing stalls", actual = f.state.details.waitingReason)
+        f.engine.emitPlaying(isPlaying = true)
+        assertNull(actual = f.state.details.waitingReason)
+        assertEquals(expected = PlaybackActivity.Advancing, actual = f.state.details.activity)
+    }
+
+    @Test
+    fun aFailureThePolicyCallsPermanentIsNotRetried() = withPlayer(
+        rejectSources = setOf(element = source),
+        retryPolicy = PlaybackRetryPolicy.transient(initialDelay = 500.milliseconds),
+    ) { f ->
+        f.player.load(source = source)
+        advanceTimeBy(delayTimeMillis = 60_000)
+
+        // PlaybackError.Source: the same URL will be just as invalid in 500ms.
+        assertEquals(expected = 1, actual = f.engine.calls.count { it.startsWith(prefix = "setSource") })
+        assertEquals(expected = PlaybackStatus.Error, actual = f.state.status)
+    }
+
+    @Test
+    fun anEngineFaultTakesTheSameRouteAsAThrownOne() = withPlayer(
         retryPolicy = PlaybackRetryPolicy.transient(maxAttempts = 2, initialDelay = 500.milliseconds),
     ) { f ->
         f.reachPlaying()
 
-        f.engine.emitError(PlaybackError.Network(message = "connection reset"))
+        f.engine.emitError(error = PlaybackError.Network(message = "connection reset"))
 
-        assertEquals(PlaybackStatus.Error, f.state.status)
-        assertIs<PlaybackError.Network>(f.state.error)
+        assertEquals(expected = PlaybackStatus.Error, actual = f.state.status)
+        assertIs<PlaybackError.Network>(value = f.state.error)
 
         // A faulted engine has thrown its prepared item away, so recovery is a
         // reload rather than a repeat of whatever was last commanded.
-        advanceTimeBy(600)
-        assertEquals(PlaybackStatus.Buffering, f.state.status)
-        assertEquals(2, f.engine.prepareCount)
+        advanceTimeBy(delayTimeMillis = 600)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = f.state.status)
+        assertEquals(expected = 2, actual = f.engine.prepareCount)
 
         // Budget of 2 spent across the original fault and its one retry.
-        f.engine.emitError(PlaybackError.Network(message = "connection reset"))
-        advanceTimeBy(60_000)
-        assertEquals(2, f.engine.prepareCount)
+        f.engine.emitError(error = PlaybackError.Network(message = "connection reset"))
+        advanceTimeBy(delayTimeMillis = 60_000)
+        assertEquals(expected = 2, actual = f.engine.prepareCount)
     }
 
     @Test
-    fun `reaching the engine again starts a fresh retry budget`() = withPlayer(
+    fun reachingTheEngineAgainStartsAFreshRetryBudget() = withPlayer(
         retryPolicy = PlaybackRetryPolicy.transient(maxAttempts = 2, initialDelay = 500.milliseconds),
     ) { f ->
         f.reachPlaying()
-        f.engine.emitError(PlaybackError.Network(message = "first drop"))
-        advanceTimeBy(600)
-        assertEquals(2, f.engine.prepareCount)
+        f.engine.emitError(error = PlaybackError.Network(message = "first drop"))
+        advanceTimeBy(delayTimeMillis = 600)
+        assertEquals(expected = 2, actual = f.engine.prepareCount)
 
         // The reload works this time; an outage ten minutes later is a new incident,
         // not the tail of the old one, so it gets its own attempt.
         f.engine.emitReady(durationMs = 100_000)
-        f.engine.emitPlaying(true)
-        f.engine.emitError(PlaybackError.Network(message = "second drop"))
-        advanceTimeBy(600)
+        f.engine.emitPlaying(isPlaying = true)
+        f.engine.emitError(error = PlaybackError.Network(message = "second drop"))
+        advanceTimeBy(delayTimeMillis = 600)
 
-        assertEquals(3, f.engine.prepareCount)
+        assertEquals(expected = 3, actual = f.engine.prepareCount)
+    }
+
+    @Test
+    fun blockedAutoplayCanPlayThePreparedItemAfterAGesture() = withPlayer { f ->
+        f.player.load(source = source)
+        f.engine.emitReady(durationMs = 300)
+        f.engine.emitError(error = PlaybackError.PlaybackBlocked(message = "gesture required"))
+        assertEquals(expected = PlaybackStatus.Ready, actual = f.state.status)
+        assertIs<PlaybackError.PlaybackBlocked>(value = f.state.error)
+        f.player.play()
+        f.engine.emitPlaying(isPlaying = true)
+        assertEquals(expected = PlaybackStatus.Playing, actual = f.state.status)
+        assertNull(actual = f.state.error)
+        assertEquals(expected = 1, actual = f.engine.prepareCount)
+    }
+
+    @Test
+    fun anAbortedCurrentPreparationInvalidatesFurtherCallbacks() = withPlayer { f ->
+        f.player.load(source = source)
+        f.engine.emitError(error = PlaybackError.Aborted())
+        f.engine.emitReady(durationMs = 100)
+        assertEquals(expected = PlaybackStatus.Stopped, actual = f.state.status)
+        assertNull(actual = f.state.error)
+        assertEquals(expected = 0, actual = f.engine.playCount)
+    }
+
+    @Test
+    fun playAfterCompletionRewindsUnlessTheUserAlreadySought() = withPlayer { f ->
+        f.reachPlaying()
+        f.engine.emitCompleted()
+        f.player.play()
+        assertEquals(expected = 0L, actual = f.engine.lastSeekMs)
+        f.engine.emitPlaying(isPlaying = true)
+        f.engine.emitCompleted()
+        f.player.seekTo(positionMs = 700)
+        f.player.play()
+        assertEquals(expected = 700L, actual = f.engine.lastSeekMs)
+    }
+
+    @Test
+    fun focusMayResumeWhilePreparedItemIsStillBuffering() = withPlayer { f ->
+        f.reachPlaying()
+        f.engine.emitBuffering(isBuffering = true)
+        f.player.dispatchSession { it.suppress(value = true) }
+        val before = f.engine.playCount
+        f.player.dispatchSession { it.suppress(value = false, resume = true) }
+        assertEquals(expected = before + 1, actual = f.engine.playCount)
+        f.engine.emitBuffering(isBuffering = false)
+        f.engine.emitPlaying(isPlaying = true)
+        assertEquals(expected = PlaybackStatus.Playing, actual = f.state.status)
+    }
+
+    @Test
+    fun pauseDuringPreparationVetoesAutoplay() = withPlayer { f ->
+        f.player.load(source = source)
+        f.player.pause()
+        f.engine.emitReady(durationMs = 300)
+        assertFalse(actual = f.state.playWhenReady)
+        assertEquals(expected = 0, actual = f.engine.playCount)
+    }
+
+    @Test
+    fun loadReplacesPlayingSource() = withPlayer { f ->
+        f.reachPlaying()
+        val next = MediaSource.Url(value = "b")
+        f.player.load(source = next)
+        assertEquals(expected = next, actual = f.state.source)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = f.state.status)
+    }
+
+    @Test
+    fun pauseSupersedesARetryingSeekWithoutStrandingTheStateInError() = withPlayer(
+        retryPolicy = PlaybackRetryPolicy.transient(initialDelay = 500.milliseconds),
+    ) { f ->
+        f.reachPlaying()
+        f.engine.throwingCalls += "seekTo"
+        f.player.seekTo(positionMs = 17)
+        f.player.pause()
+        f.engine.emitPlaying(isPlaying = false)
+        advanceTimeBy(delayTimeMillis = 1000)
+        assertEquals(expected = PlaybackStatus.Paused, actual = f.state.status)
+        assertFalse(actual = f.state.details.recovering)
+        assertEquals(expected = listOf(element = 17L), actual = f.engine.calls.seeks())
+    }
+
+    @Test
+    fun replacementCancelsFailedSourceRetry() = withPlayer(
+        retryPolicy = PlaybackRetryPolicy.transient(initialDelay = 500.milliseconds),
+    ) { f ->
+        f.player.load(source = source)
+        f.engine.emitError(error = PlaybackError.Network(message = "reset"))
+        val next = MediaSource.Url(value = "b")
+        f.player.load(source = next)
+        advanceTimeBy(delayTimeMillis = 1000)
+        assertEquals(expected = next, actual = f.engine.source)
+        assertEquals(expected = 2, actual = f.engine.prepareCount)
+    }
+
+    @Test
+    fun failingPauseCannotSkipTerminalRelease() = withPlayer { f ->
+        f.engine.throwingCalls += "pause"
+        f.player.release()
+        f.player.release()
+        f.player.play()
+        assertEquals(expected = PlaybackStatus.Released, actual = f.state.status)
+        assertEquals(expected = 1, actual = f.engine.calls.count { it == "release" })
+        assertEquals(expected = 0, actual = f.engine.playCount)
+    }
+
+    @Test
+    fun reentrantPrepareAndSupersededCallbacksHaveSourceIdentity() = withPlayer { f ->
+        f.engine.onNativeCall = { if (it == "prepare") f.engine.emitReady(durationMs = 800) }
+        f.player.load(source = source)
+        val old = f.engine.reporter
+        f.player.load(source = source)
+        assertEquals(expected = PlaybackStatus.Ready, actual = f.state.status)
+        old.reportEngineFault(message = "stale")
+        old.reportCompleted()
+        old.reportReady(durationMs = 1)
+        assertEquals(expected = 800, actual = f.state.durationMs)
+        assertEquals(expected = 2, actual = f.state.details.generation)
+        assertEquals(expected = PlaybackStatus.Ready, actual = f.state.status)
+    }
+
+    @Test
+    fun stoppedGenerationCannotRestartOrScheduleRecovery() = withPlayer { f ->
+        f.reachPlaying()
+        val registration = f.engine.reporter
+        f.player.stop()
+        registration.reportEngineFault(message = "late failure")
+        registration.reportReady(durationMs = 1)
+        registration.reportPlaying(isPlaying = true)
+        assertEquals(expected = PlaybackStatus.Stopped, actual = f.state.status)
+        assertFalse(actual = f.state.playWhenReady)
+    }
+
+    @Test
+    fun onlyLatestSeekCompletionCanRefreshPosition() = withPlayer { f ->
+        f.reachPlaying()
+        f.engine.deferSeeks = true
+        f.player.seekTo(positionMs = 100)
+        f.player.seekTo(positionMs = 200)
+        f.engine.positionMs = 50
+        f.engine.completions.first().invoke(true)
+        assertEquals(expected = 0L, actual = f.state.positionMs)
+        assertEquals(expected = 200L, actual = f.state.details.pendingSeekMs)
+        f.engine.positionMs = 203
+        f.engine.completions.last().invoke(true)
+        assertNull(actual = f.state.details.pendingSeekMs)
+        assertEquals(expected = 203, actual = f.state.positionMs)
+        f.player.seekTo(positionMs = 250)
+        f.engine.completions.last().invoke(false)
+        assertNull(actual = f.state.details.pendingSeekMs)
+        assertEquals(expected = 203, actual = f.state.positionMs)
+        f.player.seekTo(positionMs = 300)
+        f.player.load(source = source)
+        f.engine.completions.last().invoke(true)
+        assertNull(actual = f.state.details.pendingSeekMs)
+        assertEquals(expected = 0, actual = f.state.positionMs)
+    }
+
+    @Test
+    fun randomCommandsAndCallbacksPreserveSourceAndIntent() = withPlayer { f ->
+        val random = kotlin.random.Random(seed = 30497)
+        val old = mutableListOf<kplayer.core.player.MediaEventReporter>()
+        var intent = true
+        var expectedSource: MediaSource? = null
+        repeat(times = 1500) {
+            when (random.nextInt(until = 10)) {
+                0, 1 -> {
+                    old += f.engine.reporter
+                    expectedSource = MediaSource.Url(value = random.nextInt(until = 3).toString())
+                    f.player.load(source = expectedSource!!)
+                }
+                2 -> { f.player.pause(); intent = false }
+                3 -> { f.player.play(); intent = true }
+                4 -> { f.player.stop(); intent = false }
+                5 -> f.engine.emitReady(durationMs = 100)
+                6 -> f.engine.emitPlaying(isPlaying = random.nextBoolean())
+                7 -> f.engine.emitBuffering(isBuffering = random.nextBoolean())
+                8 -> f.player.seekTo(positionMs = random.nextLong(until = 100))
+                else -> {
+                    val before = f.state
+                    old.randomOrNull(random = random)?.reportEngineFault(message = "stale")
+                    assertEquals(expected = before, actual = f.state)
+                }
+            }
+            assertEquals(expected = expectedSource, actual = f.state.source)
+            assertEquals(expected = intent, actual = f.state.playWhenReady)
+        }
+        f.player.release()
+        val released = f.state
+        old.forEach { it.reportPlaying(isPlaying = true) }
+        f.engine.emitError(message = "late")
+        assertEquals(expected = released, actual = f.state)
     }
 
     /** The positions of the `seekTo(...)` entries in a call log, in order. */
     private fun List<String>.seeks(): List<Long> =
-        filter { it.startsWith("seekTo(") }
-            .map { it.removePrefix("seekTo(").removeSuffix(")").toLong() }
+        filter { it.startsWith(prefix = "seekTo(") }
+            .map { it.removePrefix(prefix = "seekTo(").removeSuffix(suffix = ")").toLong() }
 }

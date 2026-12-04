@@ -24,7 +24,9 @@ actual class NativeError private constructor(
     internal val mediaFoundationCode: Int?,
 ) {
     /** What a call into a desktop backend threw — including a poll tick. */
-    actual constructor(cause: Throwable?) : this(cause, cause?.message, null, null, null, null)
+    actual constructor(
+        cause: Throwable?,
+    ) : this(cause = cause, message = cause?.message, gstreamerCode = null, appleDomain = null, appleCode = null, mediaFoundationCode = null)
 
     companion object {
         /**
@@ -34,8 +36,11 @@ actual class NativeError private constructor(
          * `Bus.ERROR` callback — see [gstreamerPlaybackError] for why that forces
          * classification onto the text.
          */
-        fun gstreamer(code: Int, message: String): NativeError =
-            NativeError(null, message, code, null, null, null)
+        fun gstreamer(
+            code: Int,
+            message: String,
+        ): NativeError =
+            NativeError(cause = null, message = message, gstreamerCode = code, appleDomain = null, appleCode = null, mediaFoundationCode = null)
 
         /**
          * An `NSError` read off AVFoundation by `objc_msgSend`.
@@ -43,8 +48,12 @@ actual class NativeError private constructor(
          * The JNA route to exactly the fields `AvAudioEngine` gets for free from
          * Kotlin/Native interop, and from here on the two are indistinguishable.
          */
-        fun avError(domain: String?, code: Long, description: String? = null): NativeError =
-            NativeError(null, description, null, domain, code, null)
+        fun avError(
+            domain: String?,
+            code: Long,
+            description: String? = null,
+        ): NativeError =
+            NativeError(cause = null, message = description, gstreamerCode = null, appleDomain = domain, appleCode = code, mediaFoundationCode = null)
 
         /**
          * An `IMFMediaEngine`'s error code, from `IMFMediaError::GetErrorCode`.
@@ -54,16 +63,19 @@ actual class NativeError private constructor(
          *   here if a caller reports one, in which case it stays
          *   [PlaybackError.Unknown] rather than inventing a fault.
          */
-        fun mediaFoundation(code: Int, message: String? = null): NativeError =
-            NativeError(null, message, null, null, null, code)
+        fun mediaFoundation(
+            code: Int,
+            message: String? = null,
+        ): NativeError =
+            NativeError(cause = null, message = message, gstreamerCode = null, appleDomain = null, appleCode = null, mediaFoundationCode = code)
     }
 }
 
 actual fun NativeError.toPlaybackError(): PlaybackError = when {
-    gstreamerCode != null -> gstreamerPlaybackError(gstreamerCode, message.orEmpty())
-    appleCode != null -> appleErrorPlaybackError(appleDomain, appleCode, message, cause)
-    mediaFoundationCode != null -> mediaFoundationPlaybackError(mediaFoundationCode, message)
-    else -> cause?.jdkPlaybackError() ?: PlaybackError.Unknown(message)
+    gstreamerCode != null -> gstreamerPlaybackError(code = gstreamerCode, message = message.orEmpty())
+    appleCode != null -> appleErrorPlaybackError(domain = appleDomain, code = appleCode, description = message, cause = cause)
+    mediaFoundationCode != null -> mediaFoundationPlaybackError(code = mediaFoundationCode, message = message)
+    else -> cause?.jdkPlaybackError() ?: PlaybackError.Unknown(message = message)
 }
 
 /**
@@ -75,19 +87,22 @@ actual fun NativeError.toPlaybackError(): PlaybackError = when {
  * browser uses, plus `ENCRYPTED`. The wasmJs actual classifies the same four
  * identically; keeping the two in step is deliberate.
  */
-private fun mediaFoundationPlaybackError(code: Int, message: String?): PlaybackError {
+private fun mediaFoundationPlaybackError(
+    code: Int,
+    message: String?,
+): PlaybackError {
     val detail = message ?: "Media Foundation error $code"
     return when (code) {
-        MF_ERR_ABORTED -> PlaybackError.Aborted(detail)
+        MF_ERR_ABORTED -> PlaybackError.Aborted(message = detail)
         MF_ERR_NETWORK -> PlaybackError.Network(message = detail)
-        MF_ERR_DECODE -> PlaybackError.Decoder(detail)
-        MF_ERR_SRC_NOT_SUPPORTED -> PlaybackError.Source(detail)
+        MF_ERR_DECODE -> PlaybackError.Decoder(message = detail)
+        MF_ERR_SRC_NOT_SUPPORTED -> PlaybackError.Source(message = detail)
 
         // A licence this machine cannot use is unusable on the next attempt too,
         // which is the treatment media3's DRM range gets as well.
-        MF_ERR_ENCRYPTED -> PlaybackError.Source(detail)
+        MF_ERR_ENCRYPTED -> PlaybackError.Source(message = detail)
 
-        else -> PlaybackError.Unknown(detail)
+        else -> PlaybackError.Unknown(message = detail)
     }
 }
 
@@ -104,7 +119,10 @@ private fun mediaFoundationPlaybackError(code: Int, message: String?): PlaybackE
  *
  * If the binding ever exposes the domain, replace all of this with a code lookup.
  */
-private fun gstreamerPlaybackError(code: Int, message: String): PlaybackError {
+private fun gstreamerPlaybackError(
+    code: Int,
+    message: String,
+): PlaybackError {
     val detail = "GStreamer error $code: $message"
     val text = message.lowercase()
     return when {
@@ -112,16 +130,18 @@ private fun gstreamerPlaybackError(code: Int, message: String): PlaybackError {
             PlaybackError.Network(message = detail)
 
         text.containsAny("not found", "open resource", "does not exist", "no such file", "not authorized") ->
-            PlaybackError.Source(detail)
+            PlaybackError.Source(message = detail)
 
         text.containsAny("decode", "decoder", "not-negotiated", "codec", "no suitable plugins", "stream format") ->
-            PlaybackError.Decoder(detail)
+            PlaybackError.Decoder(message = detail)
 
-        else -> PlaybackError.Unknown(detail)
+        else -> PlaybackError.Unknown(message = detail)
     }
 }
 
-private fun String.containsAny(vararg needles: String): Boolean = needles.any { it in this }
+private fun String.containsAny(
+    vararg needles: String,
+): Boolean = needles.any { it in this }
 
 // MF_MEDIA_ENGINE_ERR, spelled out because :core has no Media Foundation binding.
 // Values 1..4 are the HTML5 MediaError codes verbatim; 5 is Media Foundation's own.

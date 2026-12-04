@@ -39,13 +39,13 @@ fun FrameOutputDescription(
     // Opens itself when something is wrong: the whole point is to be seen without
     // being looked for.
     val hasFailure = diagnostics.outputFailure != null || diagnostics.renderFailure != null
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(value = false) }
 
     ElevatedCard(modifier = modifier.fillMaxWidth()) {
         ListItem(
-            headlineContent = { Text("Frame output") },
+            headlineContent = { Text(text = "Frame output") },
             supportingContent = {
-                Text((if (diagnostics.isRendering) "OK — " else "") + diagnostics.verdict())
+                Text(text = (if (diagnostics.isRendering) "OK — " else "") + diagnostics.verdict())
             },
             trailingContent = {
                 TinyButton(
@@ -55,22 +55,22 @@ fun FrameOutputDescription(
             },
         )
 
-        AnimatedVisibility(expanded || hasFailure) {
+        AnimatedVisibility(visible = expanded || hasFailure) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(all = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(space = 8.dp),
             ) {
-                Text("Frame source: ${if (diagnostics.frameSourceAvailable) "yes" else "no — this engine composites its own picture"}")
-                Text("Output enabled: ${diagnostics.outputEnabled}")
-                Text("Output failure: ${diagnostics.outputFailure ?: "-"}")
+                Text(text = "Frame source: ${if (diagnostics.frameSourceAvailable) "yes" else "no — this engine composites its own picture"}")
+                Text(text = "Output enabled: ${diagnostics.outputEnabled}")
+                Text(text = "Output failure: ${diagnostics.outputFailure ?: "-"}")
                 Text(
-                    "Last decoded frame: " + (
+                    text = "Last decoded frame: " + (
                         diagnostics.decoded?.let { "${it.width}x${it.height}, stride ${it.rowBytes}, #${it.sequence}" }
                             ?: "none"
                         )
                 )
-                Text("Frames drawn: ${diagnostics.drawnFrames}")
-                Text("Render failure: ${diagnostics.renderFailure ?: "-"}")
+                Text(text = "Frames drawn: ${diagnostics.drawnFrames}")
+                Text(text = "Render failure: ${diagnostics.renderFailure ?: "-"}")
 
                 Text(
                     text = "The engine's frameOutputFailure and the renderer's counters. " +

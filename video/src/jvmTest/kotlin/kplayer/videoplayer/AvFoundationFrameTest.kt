@@ -38,17 +38,17 @@ class AvFoundationFrameTest {
      */
     private val videoFile: File? =
         File("/System/Library/Desktop Pictures/.wallpapers/Sonoma")
-            .takeIf(File::isDirectory)
-            ?.listFiles { f: File -> f.name.endsWith(".mov") }
-            ?.minByOrNull(File::length)
+            .takeIf(predicate = File::isDirectory)
+            ?.listFiles { f: File -> f.name.endsWith(suffix = ".mov") }
+            ?.minByOrNull(selector = File::length)
             ?: File("/System/Library/Desktop Pictures")
-                .takeIf(File::isDirectory)
-                ?.listFiles { f: File -> f.name.endsWith(".mov") }
-                ?.minByOrNull(File::length)
+                .takeIf(predicate = File::isDirectory)
+                ?.listFiles { f: File -> f.name.endsWith(suffix = ".mov") }
+                ?.minByOrNull(selector = File::length)
 
     private val isMac: Boolean
         get() = System.getProperty("os.name").orEmpty().lowercase().let {
-            it.contains("mac") || it.contains("darwin")
+            it.contains(other = "mac") || it.contains(other = "darwin")
         }
 
     /**
@@ -56,11 +56,13 @@ class AvFoundationFrameTest {
      * directly. Subscribing is [CoroutineStart.UNDISPATCHED] so it has happened by
      * the time the constructor returns — the engine's flow does not replay.
      */
-    private class Recorder(engine: MediaEngine) {
+    private class Recorder(
+        engine: MediaEngine,
+    ) {
         @Volatile var durationMs: Long = -1
         @Volatile var error: String? = null
 
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        private val scope = CoroutineScope(context = SupervisorJob() + Dispatchers.Default)
 
         init {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -77,7 +79,10 @@ class AvFoundationFrameTest {
         fun stop() = scope.cancel()
     }
 
-    private fun waitFor(timeoutMs: Long = 10_000, condition: () -> Boolean): Boolean {
+    private fun waitFor(
+        timeoutMs: Long = 10_000,
+        condition: () -> Boolean,
+    ): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (condition()) return true
@@ -86,16 +91,18 @@ class AvFoundationFrameTest {
         return false
     }
 
-    private fun withPlayingEngine(body: (AvFoundationVideoEngine, Recorder) -> Unit) {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+    private fun withPlayingEngine(
+        body: (AvFoundationVideoEngine, Recorder) -> Unit,
+    ) {
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
-            assertTrue(engine.setSource(MediaSource.FilePath(file.absolutePath)))
+            assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)))
             engine.prepare()
-            assertTrue(waitFor { recorder.durationMs >= 0 }, "never became ready: ${recorder.error}")
+            assertTrue(actual = waitFor { recorder.durationMs >= 0 }, message = "never became ready: ${recorder.error}")
             engine.play()
             body(engine, recorder)
         } finally {
@@ -106,14 +113,14 @@ class AvFoundationFrameTest {
 
     @Test
     fun `no frame is published before decoding starts`() {
-        if (!isMac) return println("skipped: not macOS")
+        if (!isMac) return println(message = "skipped: not macOS")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
             // A fresh engine has no output attached and nothing decoded, and must
             // say so rather than hand back an empty frame.
-            assertNull(engine.latestFrame())
+            assertNull(actual = engine.latestFrame())
         } finally {
             engine.release()
             recorder.stop()
@@ -123,26 +130,26 @@ class AvFoundationFrameTest {
     @Test
     fun `frames arrive while playing`() = withPlayingEngine { engine, _ ->
         assertTrue(
-            waitFor { engine.latestFrame() != null },
-            "no frame was ever decoded; pump error = ${engine.framePumpError}",
+            actual = waitFor { engine.latestFrame() != null },
+            message = "no frame was ever decoded; pump error = ${engine.framePumpError}",
         )
     }
 
     @Test
     fun `a decoded frame has a plausible geometry`() = withPlayingEngine { engine, _ ->
-        assertTrue(waitFor { engine.latestFrame() != null })
-        val frame = assertNotNull(engine.latestFrame())
+        assertTrue(actual = waitFor { engine.latestFrame() != null })
+        val frame = assertNotNull(actual = engine.latestFrame())
 
-        assertTrue(frame.width in 16..8192, "implausible width ${frame.width}")
-        assertTrue(frame.height in 16..8192, "implausible height ${frame.height}")
+        assertTrue(actual = frame.width in 16..8192, message = "implausible width ${frame.width}")
+        assertTrue(actual = frame.height in 16..8192, message = "implausible height ${frame.height}")
 
         // BGRA is 4 bytes per pixel, and the stride can only be padding *above*
         // that. Below it would mean the layout is not what we asked for.
         assertTrue(
-            frame.rowBytes >= frame.width * 4,
-            "stride ${frame.rowBytes} is short for a ${frame.width}px BGRA row",
+            actual = frame.rowBytes >= frame.width * 4,
+            message = "stride ${frame.rowBytes} is short for a ${frame.width}px BGRA row",
         )
-        assertEquals(frame.rowBytes * frame.height, frame.pixels.size)
+        assertEquals(expected = frame.rowBytes * frame.height, actual = frame.pixels.size)
     }
 
     /**
@@ -152,25 +159,25 @@ class AvFoundationFrameTest {
      */
     @Test
     fun `a decoded frame contains an actual picture`() = withPlayingEngine { engine, _ ->
-        assertTrue(waitFor { engine.latestFrame() != null })
-        val frame = assertNotNull(engine.latestFrame())
+        assertTrue(actual = waitFor { engine.latestFrame() != null })
+        val frame = assertNotNull(actual = engine.latestFrame())
 
-        val distinct = frame.pixels.take(4096).distinct().size
+        val distinct = frame.pixels.take(n = 4096).distinct().size
         assertTrue(
-            distinct > 1,
-            "every one of the first 4096 bytes was identical — suspect an unlocked " +
+            actual = distinct > 1,
+            message = "every one of the first 4096 bytes was identical — suspect an unlocked " +
                 "base address or the wrong pixel format",
         )
     }
 
     @Test
     fun `the frame sequence advances as playback continues`() = withPlayingEngine { engine, _ ->
-        assertTrue(waitFor { engine.latestFrame() != null })
-        val first = assertNotNull(engine.latestFrame()).sequence
+        assertTrue(actual = waitFor { engine.latestFrame() != null })
+        val first = assertNotNull(actual = engine.latestFrame()).sequence
 
         assertTrue(
-            waitFor { (engine.latestFrame()?.sequence ?: 0) > first },
-            "the frame never changed — the pump published once and stopped",
+            actual = waitFor { (engine.latestFrame()?.sequence ?: 0) > first },
+            message = "the frame never changed — the pump published once and stopped",
         )
     }
 
@@ -185,29 +192,29 @@ class AvFoundationFrameTest {
      */
     @Test
     fun `enabling frames on a paused player still publishes the current frame`() {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
             // Frames off, exactly as they are while a view controller is drawing.
-            engine.setFrameOutputEnabled(false)
-            assertTrue(engine.setSource(MediaSource.FilePath(file.absolutePath)))
+            engine.setFrameOutputEnabled(enabled = false)
+            assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)))
             engine.prepare()
-            assertTrue(waitFor { recorder.durationMs >= 0 }, "never became ready")
+            assertTrue(actual = waitFor { recorder.durationMs >= 0 }, message = "never became ready")
 
             engine.play()
-            assertTrue(waitFor { engine.currentPositionMs() > 50 }, "never started playing")
+            assertTrue(actual = waitFor { engine.currentPositionMs() > 50 }, message = "never started playing")
             engine.pause()
             Thread.sleep(300)
 
             // The user switches render mode here, with playback stopped.
-            engine.setFrameOutputEnabled(true)
+            engine.setFrameOutputEnabled(enabled = true)
 
             assertTrue(
-                waitFor(timeoutMs = 5_000) { engine.latestFrame() != null },
-                "no frame while paused — the current frame never reached the surface",
+                actual = waitFor(timeoutMs = 5_000) { engine.latestFrame() != null },
+                message = "no frame while paused — the current frame never reached the surface",
             )
         } finally {
             engine.release()
@@ -218,22 +225,22 @@ class AvFoundationFrameTest {
     /** The same, before playback has ever started. */
     @Test
     fun `enabling frames before playing publishes the first frame`() {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
-            engine.setFrameOutputEnabled(false)
-            assertTrue(engine.setSource(MediaSource.FilePath(file.absolutePath)))
+            engine.setFrameOutputEnabled(enabled = false)
+            assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)))
             engine.prepare()
-            assertTrue(waitFor { recorder.durationMs >= 0 }, "never became ready")
+            assertTrue(actual = waitFor { recorder.durationMs >= 0 }, message = "never became ready")
 
-            engine.setFrameOutputEnabled(true)
+            engine.setFrameOutputEnabled(enabled = true)
 
             assertTrue(
-                waitFor(timeoutMs = 5_000) { engine.latestFrame() != null },
-                "no frame for a loaded but never-played item",
+                actual = waitFor(timeoutMs = 5_000) { engine.latestFrame() != null },
+                message = "no frame for a loaded but never-played item",
             )
         } finally {
             engine.release()
@@ -249,27 +256,27 @@ class AvFoundationFrameTest {
      */
     @Test
     fun `seeking while paused updates the drawn frame`() {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
-            assertTrue(engine.setSource(MediaSource.FilePath(file.absolutePath)))
+            assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)))
             engine.prepare()
-            assertTrue(waitFor { recorder.durationMs >= 0 }, "never became ready")
-            assertTrue(waitFor { engine.latestFrame() != null }, "no first frame")
+            assertTrue(actual = waitFor { recorder.durationMs >= 0 }, message = "never became ready")
+            assertTrue(actual = waitFor { engine.latestFrame() != null }, message = "no first frame")
 
-            val before = assertNotNull(engine.latestFrame()).sequence
+            val before = assertNotNull(actual = engine.latestFrame()).sequence
 
             // Never played: the item is parked at zero and time is not moving.
-            engine.seekTo(recorder.durationMs / 2)
+            engine.seekTo(positionMs = recorder.durationMs / 2)
 
             assertTrue(
-                waitFor(timeoutMs = 5_000) {
+                actual = waitFor(timeoutMs = 5_000) {
                     (engine.latestFrame()?.sequence ?: 0) > before
                 },
-                "the frame never changed after a seek on a paused player",
+                message = "the frame never changed after a seek on a paused player",
             )
         } finally {
             engine.release()
@@ -290,32 +297,32 @@ class AvFoundationFrameTest {
      */
     @Test
     fun `pulling frames does not disturb playback`() {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
-            assertTrue(engine.setSource(MediaSource.FilePath(file.absolutePath)))
+            assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)))
             engine.prepare()
-            assertTrue(waitFor { recorder.durationMs >= 0 }, "never became ready")
+            assertTrue(actual = waitFor { recorder.durationMs >= 0 }, message = "never became ready")
 
             engine.play()
-            assertTrue(waitFor { engine.currentPositionMs() > 100 }, "never started playing")
-            assertTrue(waitFor { engine.latestFrame() != null }, "no frames while playing")
+            assertTrue(actual = waitFor { engine.currentPositionMs() > 100 }, message = "never started playing")
+            assertTrue(actual = waitFor { engine.latestFrame() != null }, message = "no frames while playing")
 
             // Frames and playback advancing together is the whole claim.
             val positionWithFrames = engine.currentPositionMs()
-            val sequenceWithFrames = assertNotNull(engine.latestFrame()).sequence
+            val sequenceWithFrames = assertNotNull(actual = engine.latestFrame()).sequence
             assertTrue(
-                waitFor { engine.currentPositionMs() > positionWithFrames + 100 },
-                "position stopped advancing while frames were being pulled",
+                actual = waitFor { engine.currentPositionMs() > positionWithFrames + 100 },
+                message = "position stopped advancing while frames were being pulled",
             )
             assertTrue(
-                waitFor { (engine.latestFrame()?.sequence ?: 0) > sequenceWithFrames },
-                "frames stopped arriving while playing",
+                actual = waitFor { (engine.latestFrame()?.sequence ?: 0) > sequenceWithFrames },
+                message = "frames stopped arriving while playing",
             )
-            assertNull(engine.framePumpError, "the pump reported a failure")
+            assertNull(actual = engine.framePumpError, message = "the pump reported a failure")
         } finally {
             engine.release()
             recorder.stop()
@@ -329,26 +336,26 @@ class AvFoundationFrameTest {
      */
     @Test
     fun `turning frame output off leaves playback running`() {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
-            assertTrue(engine.setSource(MediaSource.FilePath(file.absolutePath)))
+            assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)))
             engine.prepare()
-            assertTrue(waitFor { recorder.durationMs >= 0 })
+            assertTrue(actual = waitFor { recorder.durationMs >= 0 })
             engine.play()
-            assertTrue(waitFor { engine.latestFrame() != null }, "no frames to begin with")
+            assertTrue(actual = waitFor { engine.latestFrame() != null }, message = "no frames to begin with")
 
-            engine.setFrameOutputEnabled(false)
+            engine.setFrameOutputEnabled(enabled = false)
             val positionAfterDetach = engine.currentPositionMs()
 
             // Frames stop — that is the point of disabling — but the player does not.
-            assertNull(engine.latestFrame(), "frames should be dropped once disabled")
+            assertNull(actual = engine.latestFrame(), message = "frames should be dropped once disabled")
             assertTrue(
-                waitFor { engine.currentPositionMs() > positionAfterDetach + 100 },
-                "detaching the video output stopped playback",
+                actual = waitFor { engine.currentPositionMs() > positionAfterDetach + 100 },
+                message = "detaching the video output stopped playback",
             )
         } finally {
             engine.release()
@@ -363,22 +370,22 @@ class AvFoundationFrameTest {
      */
     @Test
     fun `the video output is really attached to the item`() {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
-            assertEquals(0, engine.attachedOutputCount(), "nothing to attach to before prepare")
+            assertEquals(expected = 0, actual = engine.attachedOutputCount(), message = "nothing to attach to before prepare")
 
-            assertTrue(engine.setSource(MediaSource.FilePath(file.absolutePath)))
+            assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)))
             engine.prepare()
-            assertTrue(waitFor { recorder.durationMs >= 0 }, "never became ready")
+            assertTrue(actual = waitFor { recorder.durationMs >= 0 }, message = "never became ready")
 
             assertEquals(
-                1,
-                engine.attachedOutputCount(),
-                "prepare should have attached exactly one video output",
+                expected = 1,
+                actual = engine.attachedOutputCount(),
+                message = "prepare should have attached exactly one video output",
             )
         } finally {
             engine.release()
@@ -388,29 +395,29 @@ class AvFoundationFrameTest {
 
     @Test
     fun `disabling detaches the output and re-enabling attaches one again`() {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
-            assertTrue(engine.setSource(MediaSource.FilePath(file.absolutePath)))
+            assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)))
             engine.prepare()
-            assertTrue(waitFor { recorder.durationMs >= 0 })
-            assertEquals(1, engine.attachedOutputCount())
+            assertTrue(actual = waitFor { recorder.durationMs >= 0 })
+            assertEquals(expected = 1, actual = engine.attachedOutputCount())
 
-            engine.setFrameOutputEnabled(false)
+            engine.setFrameOutputEnabled(enabled = false)
             assertEquals(
-                0,
-                engine.attachedOutputCount(),
-                "removeOutput: did not take effect — the item still holds an output",
+                expected = 0,
+                actual = engine.attachedOutputCount(),
+                message = "removeOutput: did not take effect — the item still holds an output",
             )
 
-            engine.setFrameOutputEnabled(true)
+            engine.setFrameOutputEnabled(enabled = true)
             assertEquals(
-                1,
-                engine.attachedOutputCount(),
-                "re-enabling should attach exactly one, not stack a second",
+                expected = 1,
+                actual = engine.attachedOutputCount(),
+                message = "re-enabling should attach exactly one, not stack a second",
             )
         } finally {
             engine.release()
@@ -425,20 +432,20 @@ class AvFoundationFrameTest {
      */
     @Test
     fun `enabling twice attaches only one output`() {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
+        val recorder = Recorder(engine = engine)
         try {
-            assertTrue(engine.setSource(MediaSource.FilePath(file.absolutePath)))
+            assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)))
             engine.prepare()
-            assertTrue(waitFor { recorder.durationMs >= 0 })
+            assertTrue(actual = waitFor { recorder.durationMs >= 0 })
 
-            engine.setFrameOutputEnabled(true)
-            engine.setFrameOutputEnabled(true)
+            engine.setFrameOutputEnabled(enabled = true)
+            engine.setFrameOutputEnabled(enabled = true)
 
-            assertEquals(1, engine.attachedOutputCount())
+            assertEquals(expected = 1, actual = engine.attachedOutputCount())
         } finally {
             engine.release()
             recorder.stop()
@@ -447,21 +454,21 @@ class AvFoundationFrameTest {
 
     @Test
     fun `releasing drops the frame`() {
-        if (!isMac) return println("skipped: not macOS")
-        val file = videoFile ?: return println("skipped: no system video file found")
+        if (!isMac) return println(message = "skipped: not macOS")
+        val file = videoFile ?: return println(message = "skipped: no system video file found")
 
         val engine = AvFoundationVideoEngine()
-        val recorder = Recorder(engine)
-        assertTrue(engine.setSource(MediaSource.FilePath(file.absolutePath)))
+        val recorder = Recorder(engine = engine)
+        assertTrue(actual = engine.setSource(source = MediaSource.FilePath(path = file.absolutePath)))
         engine.prepare()
-        assertTrue(waitFor { recorder.durationMs >= 0 })
+        assertTrue(actual = waitFor { recorder.durationMs >= 0 })
         engine.play()
-        assertTrue(waitFor { engine.latestFrame() != null })
+        assertTrue(actual = waitFor { engine.latestFrame() != null })
 
         engine.release()
         recorder.stop()
 
         // ~100 MB of pixel buffers must not outlive the player that made them.
-        assertNull(engine.latestFrame())
+        assertNull(actual = engine.latestFrame())
     }
 }

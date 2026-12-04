@@ -6,27 +6,33 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 sealed interface RetryDecision {
-    data class RetryAfter(val delay: Duration) : RetryDecision
+    data class RetryAfter(
+        val delay: Duration,
+    ) : RetryDecision
     data object GiveUp : RetryDecision
 }
 
 fun interface PlaybackRetryPolicy {
 
-    fun decide(action: PlaybackAction, error: PlaybackError, attempt: Int): RetryDecision
+    fun decide(
+        action: PlaybackAction,
+        error: PlaybackError,
+        attempt: Int,
+    ): RetryDecision
 
     companion object {
         val None: PlaybackRetryPolicy = PlaybackRetryPolicy { _, _, _ -> RetryDecision.GiveUp }
 
         fun transient(
             maxAttempts: Int = 3,
-            initialDelay: Duration = 500.milliseconds
+            initialDelay: Duration = 500.milliseconds,
         ) =
             PlaybackRetryPolicy { action, error, attempt ->
                 when {
                     attempt >= maxAttempts -> RetryDecision.GiveUp
                     action == PlaybackAction.Release -> RetryDecision.GiveUp
                     !error.isTransient() -> RetryDecision.GiveUp
-                    else -> RetryDecision.RetryAfter(delay = initialDelay * (1 shl (attempt - 1)))
+                    else -> RetryDecision.RetryAfter(delay = initialDelay * (1 shl (attempt - 1).coerceIn(minimumValue = 0, maximumValue = 30)))
                 }
             }
 
@@ -54,13 +60,17 @@ fun interface PlaybackRetryPolicy {
 }
 
 
-inline fun RetryDecision.peekOnGiveUp(action: (RetryDecision.GiveUp) -> Unit): RetryDecision {
+inline fun RetryDecision.peekOnGiveUp(
+    action: (RetryDecision.GiveUp) -> Unit,
+): RetryDecision {
     if (this is RetryDecision.GiveUp) action(this)
     return this
 }
 
 
-suspend inline fun RetryDecision.onRetryAfter(action: suspend (RetryDecision.RetryAfter) -> Unit): RetryDecision {
+suspend inline fun RetryDecision.onRetryAfter(
+    action: suspend (RetryDecision.RetryAfter) -> Unit,
+): RetryDecision {
     if (this is RetryDecision.RetryAfter) action(this)
     return this
 }

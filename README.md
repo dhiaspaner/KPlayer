@@ -1,5 +1,7 @@
 # kplayer
 
+The playback contract covers command ordering, source identity, session ownership, shutdown and migration. [Playback architecture](docs/playback-architecture.md) · [Concurrency audit](docs/playback-concurrency-audit.md)
+
 A Kotlin Multiplatform media player for **Android and iOS**, with a Compose Multiplatform UI layer.
 
 One `MediaPlayer` interface, one `PlaybackState`, one set of Compose controls — backed by
@@ -28,8 +30,8 @@ fun Screen() {
 That is a complete player: native render surface, transport controls, seek bar, audio session
 ownership, and interruption handling.
 
-> **Status:** pre-release. The API is usable and the sample app runs on both platforms, but the
-> library is not published to Maven Central yet — see [Installing](#installing).
+> **Status:** pre-release. KPlayer Studio is the multiplatform sample app. The
+> library is awaiting publication to Maven Central. [Installing](#installing)
 
 ---
 
@@ -83,7 +85,8 @@ ownership, and interruption handling.
 | [`:session`](session/README.md) | Audio session ownership, interruption policy engine, system observers, `KMediaManager` wiring | [session/README.md](session/README.md) |
 | [`:core`](core/README.md) | The `MediaPlayer` contract, playback state machine, engine seam, error classification | [core/README.md](core/README.md) |
 | [`:state-machine`](state-machine/README.md) | Generic graph-based FSM DSL | [state-machine/README.md](state-machine/README.md) |
-| [`:sample`](sample/README.md) | Runnable Android + iOS demo | [sample/README.md](sample/README.md) |
+| [`:studio`](studio/INTEGRATION.md) | Shared Studio application and component gallery | [Integration guide](studio/INTEGRATION.md) |
+| [`:sample`](sample/README.md) | Android, iOS, desktop and web application hosts | [Run Studio](sample/README.md) |
 
 Dependencies point strictly upward — no module knows about anything above it:
 
@@ -97,6 +100,8 @@ Dependencies point strictly upward — no module knows about anything above it:
     :video    :audio    ← media3 lives ONLY in these two
          \    /
           :ui
+            |
+         :studio
             |
          :sample
 ```
@@ -299,8 +304,7 @@ InterruptionConfig(
 | `StrictManualResume` | pause, stay paused | pause, stay paused | pause, manual resume |
 | `Uninterruptible` | keeps playing | ignored | ignored (no ducking either) |
 
-Pass a `MutableStateFlow<InterruptionConfig>` to change policy at runtime — the sample app's
-"Normal" tab does exactly that.
+Pass a `MutableStateFlow<InterruptionConfig>` to change policy at runtime — the Normal screen in the legacy workbench demonstrates this.
 
 Two rules govern everything, and they are worth knowing because they explain the behaviour you
 will see:
@@ -392,23 +396,16 @@ a fake is just another implementation. For controls with no player at all, use t
 
 ## Running the sample app
 
-Run `./gradlew :studio:runStudio` for KPlayer Studio on desktop. The view menu switches between the connected app and its independent component gallery. Studio also runs in the Android, iOS and Wasm sample hosts. The original workbench and short-form feed remain available in the legacy sample. [Integration guide, sample media and platform matrix](studio/INTEGRATION.md)
+**KPlayer Studio** is the main sample application. All standard launchers open the Discover screen.
 
-**Android**
+| Platform | Run |
+|---|---|
+| Android | `./gradlew :sample:installDebug`, then open KPlayer Studio |
+| iOS | Open `sample/iosApp/iosApp.xcodeproj` in Xcode and run the `iosApp` scheme |
+| macOS, Windows and Linux | `./gradlew :sample:run` or `gradlew.bat :sample:run` on Windows |
+| Web | `./gradlew :sample:wasmJsBrowserDevelopmentRun` |
 
-```bash
-./gradlew :sample:installDebug
-```
-
-**iOS** — the Xcode project is checked in:
-
-```bash
-open sample/iosApp/iosApp.xcodeproj
-```
-
-Build and run the `iosApp` scheme. A build phase runs
-`:sample:embedAndSignAppleFrameworkForXcode`, so the Kotlin framework is built and linked
-automatically.
+The view menu opens the component gallery. [Sample guide](sample/README.md) · [Platform support and sample media](studio/INTEGRATION.md)
 
 ## Build and test
 

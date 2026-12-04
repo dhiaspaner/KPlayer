@@ -62,18 +62,18 @@ kotlin {
             // MediaPlayer, takes a MediaPlayer in, and reduces PlayerState — :core's
             // types are all over its public signatures, so a consumer of :session
             // needs them on its compile classpath and never has to name :core.
-            implementation(project(":core"))
+            implementation(dependencyNotation = project(path = ":core"))
 
             // api: AudioSession.interruptions and KMediaManager.state expose Flow /
             // StateFlow in their public signatures.
-            api(libs.kotlin.coroutines.core)
+            api(dependencyNotation = libs.kotlin.coroutines.core)
         }
 
         androidMain.dependencies {
             // ProcessLifecycleOwner, for the app-wide foreground/background signal
             // the background policy acts on. Only the observers need it, which is
             // why it lives here and not in :core.
-            implementation(libs.androidx.lifecycle.process)
+            implementation(dependencyNotation = libs.androidx.lifecycle.process)
         }
 
         jvmMain.dependencies {
@@ -81,18 +81,18 @@ kotlin {
             // so no Objective-C runtime is involved — which is the point: JNA
             // cannot synthesise the blocks NSNotificationCenter would need, but a
             // JNA Callback is exactly the C function pointer CoreAudio wants.
-            implementation(libs.jna)
+            implementation(dependencyNotation = libs.jna)
         }
 
         wasmJsMain.dependencies {
             // api: the web LifecycleObserver and audio session are built on
             // org.w3c.dom, and :audio's HtmlAudioEngine needs the same bindings.
-            api(libs.kotlinx.browser)
+            api(dependencyNotation = libs.kotlinx.browser)
         }
 
         commonTest.dependencies {
-            implementation(libs.kotlin.test)
-            implementation(libs.kotlin.coroutines.test)
+            implementation(dependencyNotation = libs.kotlin.test)
+            implementation(dependencyNotation = libs.kotlin.coroutines.test)
         }
 
     }
@@ -103,7 +103,7 @@ mavenPublishing {
 
     signAllPublications()
 
-    coordinates(group.toString(), "session", version.toString())
+    coordinates(groupId = group.toString(), artifactId = "session", version = version.toString())
 
     pom {
         name = "kplayer-session"

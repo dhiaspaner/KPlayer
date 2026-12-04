@@ -37,7 +37,7 @@ internal fun appleErrorPlaybackError(
     val message = description ?: "$domain error $code"
     return when (domain) {
         NS_URL_ERROR_DOMAIN -> when (code) {
-            NSURL_ERROR_CANCELLED -> PlaybackError.Aborted(message, cause)
+            NSURL_ERROR_CANCELLED -> PlaybackError.Aborted(message = message, cause = cause)
 
             // The URL itself is wrong, or points at nothing we may read. No amount
             // of waiting fixes any of these.
@@ -48,15 +48,15 @@ internal fun appleErrorPlaybackError(
             NSURL_ERROR_NO_PERMISSIONS_TO_READ_FILE,
             NSURL_ERROR_ZERO_BYTE_RESOURCE,
             NSURL_ERROR_RESOURCE_UNAVAILABLE,
-            -> PlaybackError.Source(message, cause)
+            -> PlaybackError.Source(message = message, cause = cause)
 
             NSURL_ERROR_CANNOT_DECODE_RAW_DATA,
             NSURL_ERROR_CANNOT_DECODE_CONTENT_DATA,
-            -> PlaybackError.Decoder(message, cause)
+            -> PlaybackError.Decoder(message = message, cause = cause)
 
             // Everything else in this domain is the connection: timeouts, DNS,
             // offline, dropped, TLS. All plausibly transient.
-            else -> PlaybackError.Network(cause, message)
+            else -> PlaybackError.Network(cause = cause, message = message)
         }
 
         AV_FOUNDATION_ERROR_DOMAIN -> when (code) {
@@ -67,7 +67,7 @@ internal fun appleErrorPlaybackError(
             AV_ERROR_DECODER_NOT_FOUND,
             AV_ERROR_UNDECODABLE_MEDIA_DATA,
             AV_ERROR_FORMAT_UNSUPPORTED,
-            -> PlaybackError.Decoder(message, cause)
+            -> PlaybackError.Decoder(message = message, cause = cause)
 
             // The item is the problem, not the pipeline: gone, expired, or ours to
             // fetch but not to play.
@@ -75,27 +75,27 @@ internal fun appleErrorPlaybackError(
             AV_ERROR_CONTENT_IS_UNAVAILABLE,
             AV_ERROR_NO_LONGER_PLAYABLE,
             AV_ERROR_SERVER_INCORRECTLY_CONFIGURED,
-            -> PlaybackError.Source(message, cause)
+            -> PlaybackError.Source(message = message, cause = cause)
 
-            AV_ERROR_FAILED_TO_LOAD_MEDIA_DATA -> PlaybackError.Network(cause, message)
+            AV_ERROR_FAILED_TO_LOAD_MEDIA_DATA -> PlaybackError.Network(cause = cause, message = message)
 
             // Media services resetting is the textbook transient AV failure. It
             // stays Unknown deliberately — that is the one variant our retry
             // policies still retry, which is exactly the treatment it wants.
-            AV_ERROR_MEDIA_SERVICES_WERE_RESET -> PlaybackError.Unknown(message, cause)
+            AV_ERROR_MEDIA_SERVICES_WERE_RESET -> PlaybackError.Unknown(message = message, cause = cause)
 
-            else -> PlaybackError.Unknown(message, cause)
+            else -> PlaybackError.Unknown(message = message, cause = cause)
         }
 
         POSIX_ERROR_DOMAIN -> when (code) {
-            POSIX_ENOENT, POSIX_EACCES -> PlaybackError.Source(message, cause)
+            POSIX_ENOENT, POSIX_EACCES -> PlaybackError.Source(message = message, cause = cause)
             POSIX_ECONNRESET, POSIX_ETIMEDOUT, POSIX_ENETDOWN, POSIX_EHOSTUNREACH ->
-                PlaybackError.Network(cause, message)
+                PlaybackError.Network(cause = cause, message = message)
 
-            else -> PlaybackError.Unknown(message, cause)
+            else -> PlaybackError.Unknown(message = message, cause = cause)
         }
 
-        else -> PlaybackError.Unknown(message, cause)
+        else -> PlaybackError.Unknown(message = message, cause = cause)
     }
 }
 

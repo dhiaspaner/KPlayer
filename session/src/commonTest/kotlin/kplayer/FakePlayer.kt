@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.update
 import kplayer.core.MediaPlayer
 import kplayer.core.event.PlaybackEvent
 import kplayer.core.state.MediaSource
+import kplayer.core.state.PlaybackDetails
 import kplayer.core.state.PlaybackError
 import kplayer.core.state.PlaybackState
 import kplayer.core.state.PlaybackStatus
@@ -24,6 +25,7 @@ data class FakePlaybackState(
     override val volume: Float = 1f,
     override val error: PlaybackError? = null,
     override val source: MediaSource? = null,
+    override val details: PlaybackDetails = PlaybackDetails(),
 ) : PlayerState<FakePlaybackState> {
 
     override fun copyBase(
@@ -36,7 +38,9 @@ data class FakePlaybackState(
         volume: Float,
         error: PlaybackError?,
         source: MediaSource?,
+        details: PlaybackDetails,
     ) = copy(
+        details = details,
         status = status,
         playWhenReady = playWhenReady,
         positionMs = positionMs,
@@ -74,21 +78,25 @@ class FakePlayer : MediaPlayer<MediaSource, FakePlaybackState> {
     var setVolumeCallCount = 0
         private set
 
-    private val _state = MutableStateFlow(FakePlaybackState())
+    private val _state = MutableStateFlow(value = FakePlaybackState())
     override val state = _state.asStateFlow()
 
     private val _events = MutableSharedFlow<PlaybackEvent>(extraBufferCapacity = 16)
     override val events = _events.asSharedFlow()
 
     /** Report a fact, the way a real backend does from a native callback. */
-    fun emitEvent(event: PlaybackEvent) {
-        _events.tryEmit(event)
+    fun emitEvent(
+        event: PlaybackEvent,
+    ) {
+        _events.tryEmit(value = event)
     }
 
     // ── MediaPlayer ───────────────────────────────────────────────────────────
 
     /** Mirrors a real backend: reaching Ready auto-starts when `playWhenReady`. */
-    override fun load(source: MediaSource) {
+    override fun load(
+        source: MediaSource,
+    ) {
         _state.update {
             it.copy(
                 source = source,
@@ -115,15 +123,21 @@ class FakePlayer : MediaPlayer<MediaSource, FakePlaybackState> {
         _state.update { it.copy(status = PlaybackStatus.Released) }
     }
 
-    override fun seekTo(positionMs: Long) {
+    override fun seekTo(
+        positionMs: Long,
+    ) {
         _state.update { it.copy(positionMs = positionMs) }
     }
 
-    override fun setPlaybackSpeed(speed: Float) {
+    override fun setPlaybackSpeed(
+        speed: Float,
+    ) {
         _state.update { it.copy(playbackSpeed = speed) }
     }
 
-    override fun setVolume(volume: Float) {
+    override fun setVolume(
+        volume: Float,
+    ) {
         setVolumeCallCount++
         _state.update { it.copy(volume = volume) }
     }
@@ -132,7 +146,7 @@ class FakePlayer : MediaPlayer<MediaSource, FakePlaybackState> {
 
     /** Loads a source and immediately reaches [PlaybackStatus.Playing]. */
     fun loadAndPlay(
-        source: MediaSource = MediaSource.Url("test.mp4"),
+        source: MediaSource = MediaSource.Url(value = "test.mp4"),
         durationMs: Long = 60_000L,
     ) {
         playCallCount++
@@ -155,17 +169,17 @@ class FakePlayer : MediaPlayer<MediaSource, FakePlaybackState> {
      * an interruption arriving now finds nothing to pause.
      */
     fun loadAndBuffer(
-        source: MediaSource = MediaSource.Url("test.mp4"),
+        source: MediaSource = MediaSource.Url(value = "test.mp4"),
     ) {
         _state.update { it.copy(source = source, status = PlaybackStatus.Buffering) }
     }
 
     /** Reaches [PlaybackStatus.Paused] — useful as a precondition for resume tests. */
     fun loadAndPause(
-        source: MediaSource = MediaSource.Url("test.mp4"),
+        source: MediaSource = MediaSource.Url(value = "test.mp4"),
         durationMs: Long = 60_000L,
     ) {
-        loadAndPlay(source, durationMs)
+        loadAndPlay(source = source, durationMs = durationMs)
         // Not pause(): this is the starting condition, not a pause under test,
         // so it must not count towards pauseCallCount.
         _state.update { it.copy(status = PlaybackStatus.Paused) }

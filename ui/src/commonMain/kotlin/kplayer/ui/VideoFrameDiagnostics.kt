@@ -89,24 +89,24 @@ fun rememberVideoFrameDiagnostics(
     player: MediaPlayer<*, *>,
     pollIntervalMs: Long = 500L,
 ): VideoFrameDiagnostics {
-    val source = remember(player) { player.videoFrameSourceOrNull() }
+    val source = remember(key1 = player) { player.videoFrameSourceOrNull() }
 
     // Branches rather than a safe call, so neither the collect nor the poll is
     // set up for a player that has no frames to report.
     val outputFailure = if (source != null) source.frameOutputFailure.collectAsState().value else null
     val render = if (source != null) {
-        VideoFrameRenderReports.of(source).collectAsState().value
+        VideoFrameRenderReports.of(source = source).collectAsState().value
     } else {
         VideoFrameRenderReport()
     }
 
-    val decoded by produceState<DecodedFrameInfo?>(null, source, pollIntervalMs) {
+    val decoded by produceState<DecodedFrameInfo?>(initialValue = null, key1 = source, key2 = pollIntervalMs) {
         if (source == null) return@produceState
         while (true) {
             value = source.latestFrame()?.let {
-                DecodedFrameInfo(it.width, it.height, it.rowBytes, it.sequence)
+                DecodedFrameInfo(width = it.width, height = it.height, rowBytes = it.rowBytes, sequence = it.sequence)
             }
-            delay(pollIntervalMs)
+            delay(timeMillis = pollIntervalMs)
         }
     }
 
@@ -116,11 +116,11 @@ fun rememberVideoFrameDiagnostics(
     // surface attaches is long before anything could have observed the flow.
     // Keyed on the value, so this is one line per distinct failure, not per frame.
     if (source != null) {
-        LaunchedEffect(source, outputFailure) {
-            if (outputFailure != null) logFrames("output failure: $outputFailure")
+        LaunchedEffect(key1 = source, key2 = outputFailure) {
+            if (outputFailure != null) logFrames(message = "output failure: $outputFailure")
         }
-        LaunchedEffect(source, render.failure) {
-            if (render.failure != null) logFrames("render failure: ${render.failure}")
+        LaunchedEffect(key1 = source, key2 = render.failure) {
+            if (render.failure != null) logFrames(message = "render failure: ${render.failure}")
         }
     }
 
@@ -158,8 +158,10 @@ internal expect fun MediaPlayer<*, *>.videoFrameSourceOrNull(): VideoFrameSource
  * being turned on or off, the first frame landing. Nothing per-frame, ever — at
  * 60fps that is a log nobody can read and a measurable cost in the draw loop.
  */
-internal fun logFrames(message: String) {
-    println("kplayer/frames: $message")
+internal fun logFrames(
+    message: String,
+) {
+    println(message = "kplayer/frames: $message")
 }
 
 /** What the drawing half of the pipeline has managed to do with the frames. */
@@ -185,10 +187,15 @@ internal object VideoFrameRenderReports {
 
     private val reports = mutableMapOf<VideoFrameSource, MutableStateFlow<VideoFrameRenderReport>>()
 
-    fun of(source: VideoFrameSource): StateFlow<VideoFrameRenderReport> = flowFor(source).asStateFlow()
+    fun of(
+        source: VideoFrameSource,
+    ): StateFlow<VideoFrameRenderReport> = flowFor(source = source).asStateFlow()
 
-    fun update(source: VideoFrameSource, transform: (VideoFrameRenderReport) -> VideoFrameRenderReport) {
-        val flow = flowFor(source)
+    fun update(
+        source: VideoFrameSource,
+        transform: (VideoFrameRenderReport) -> VideoFrameRenderReport,
+    ) {
+        val flow = flowFor(source = source)
         flow.value = transform(flow.value)
     }
 
@@ -198,10 +205,14 @@ internal object VideoFrameRenderReports {
      * The entry is what keeps the engine reachable from this map, so forgetting it
      * is also what keeps a released player collectable.
      */
-    fun forget(source: VideoFrameSource) {
-        reports.remove(source)
+    fun forget(
+        source: VideoFrameSource,
+    ) {
+        reports.remove(key = source)
     }
 
-    private fun flowFor(source: VideoFrameSource): MutableStateFlow<VideoFrameRenderReport> =
-        reports.getOrPut(source) { MutableStateFlow(VideoFrameRenderReport()) }
+    private fun flowFor(
+        source: VideoFrameSource,
+    ): MutableStateFlow<VideoFrameRenderReport> =
+        reports.getOrPut(key = source) { MutableStateFlow(value = VideoFrameRenderReport()) }
 }

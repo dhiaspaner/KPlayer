@@ -22,22 +22,26 @@ class DesktopLifecycleObserverTest {
 
     private class RecordingHandler : PlaybackInterruptionHandler {
         val events: MutableList<InterruptionEvent> = Collections.synchronizedList(mutableListOf())
-        override fun onEvent(event: InterruptionEvent) {
+        override fun onEvent(
+            event: InterruptionEvent,
+        ) {
             events += event
         }
 
-        fun snapshot(): List<InterruptionEvent> = synchronized(events) { events.toList() }
+        fun snapshot(): List<InterruptionEvent> = synchronized(lock = events) { events.toList() }
     }
 
-    private val backgrounded = InterruptionEvent.Began(InterruptionCause.AppBackgrounded)
-    private val foregrounded = InterruptionEvent.Ended(InterruptionCause.AppBackgrounded)
+    private val backgrounded = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded)
+    private val foregrounded = InterruptionEvent.Ended(cause = InterruptionCause.AppBackgrounded)
 
     /** Short enough to keep the suite quick, long enough to out-wait a coalesced pair. */
     private val settleMs = 60L
 
-    private fun withObserver(body: (DesktopLifecycleObserver, RecordingHandler) -> Unit) {
+    private fun withObserver(
+        body: (DesktopLifecycleObserver, RecordingHandler) -> Unit,
+    ) {
         val handler = RecordingHandler()
-        val observer = DesktopLifecycleObserver(handler, settleDelayMs = settleMs)
+        val observer = DesktopLifecycleObserver(handler = handler, settleDelayMs = settleMs)
         try {
             body(observer, handler)
         } finally {
@@ -51,28 +55,28 @@ class DesktopLifecycleObserverTest {
     @Test
     fun `losing the last window reports backgrounded`() = withObserver { observer, handler ->
         val window = Any()
-        observer.onWindowActivated(window)
+        observer.onWindowActivated(window = window)
         awaitSettle()
         handler.events.clear()
 
-        observer.onWindowDeactivated(window)
+        observer.onWindowDeactivated(window = window)
         awaitSettle()
 
-        assertEquals(listOf(backgrounded), handler.snapshot())
+        assertEquals(expected = listOf(element = backgrounded), actual = handler.snapshot())
     }
 
     @Test
     fun `regaining a window reports foregrounded`() = withObserver { observer, handler ->
         val window = Any()
-        observer.onWindowActivated(window)
-        observer.onWindowDeactivated(window)
+        observer.onWindowActivated(window = window)
+        observer.onWindowDeactivated(window = window)
         awaitSettle()
         handler.events.clear()
 
-        observer.onWindowActivated(window)
+        observer.onWindowActivated(window = window)
         awaitSettle()
 
-        assertEquals(listOf(foregrounded), handler.snapshot())
+        assertEquals(expected = listOf(element = foregrounded), actual = handler.snapshot())
     }
 
     /**
@@ -88,19 +92,19 @@ class DesktopLifecycleObserverTest {
         withObserver { observer, handler ->
             val first = Any()
             val second = Any()
-            observer.onWindowActivated(first)
+            observer.onWindowActivated(window = first)
             awaitSettle()
             handler.events.clear()
 
             // Deactivate then activate, with no wait between: exactly what AWT
             // emits when the user clicks the app's second window.
-            observer.onWindowDeactivated(first)
-            observer.onWindowActivated(second)
+            observer.onWindowDeactivated(window = first)
+            observer.onWindowActivated(window = second)
             awaitSettle()
 
             assertTrue(
-                handler.snapshot().isEmpty(),
-                "an internal window switch is not a background: got ${handler.snapshot()}",
+                actual = handler.snapshot().isEmpty(),
+                message = "an internal window switch is not a background: got ${handler.snapshot()}",
             )
         }
 
@@ -108,67 +112,67 @@ class DesktopLifecycleObserverTest {
     fun `the reverse ordering is also coalesced`() = withObserver { observer, handler ->
         val first = Any()
         val second = Any()
-        observer.onWindowActivated(first)
+        observer.onWindowActivated(window = first)
         awaitSettle()
         handler.events.clear()
 
         // AWT gives no ordering guarantee between the two windows' events, so the
         // activate-then-deactivate order has to be just as quiet.
-        observer.onWindowActivated(second)
-        observer.onWindowDeactivated(first)
+        observer.onWindowActivated(window = second)
+        observer.onWindowDeactivated(window = first)
         awaitSettle()
 
-        assertTrue(handler.snapshot().isEmpty(), "got ${handler.snapshot()}")
+        assertTrue(actual = handler.snapshot().isEmpty(), message = "got ${handler.snapshot()}")
     }
 
     @Test
     fun `repeated deactivations report backgrounded only once`() = withObserver { observer, handler ->
         val window = Any()
-        observer.onWindowActivated(window)
+        observer.onWindowActivated(window = window)
         awaitSettle()
         handler.events.clear()
 
-        observer.onWindowDeactivated(window)
+        observer.onWindowDeactivated(window = window)
         awaitSettle()
-        observer.onWindowDeactivated(window)
+        observer.onWindowDeactivated(window = window)
         awaitSettle()
 
         // A second Began would stack in the handler's active set and need a second
         // Ended to clear, blocking auto-resume for good.
-        assertEquals(listOf(backgrounded), handler.snapshot())
+        assertEquals(expected = listOf(element = backgrounded), actual = handler.snapshot())
     }
 
     @Test
     fun `a full round trip produces one matched pair`() = withObserver { observer, handler ->
         val window = Any()
-        observer.onWindowActivated(window)
+        observer.onWindowActivated(window = window)
         awaitSettle()
         handler.events.clear()
 
-        observer.onWindowDeactivated(window)
+        observer.onWindowDeactivated(window = window)
         awaitSettle()
-        observer.onWindowActivated(window)
+        observer.onWindowActivated(window = window)
         awaitSettle()
 
-        assertEquals(listOf(backgrounded, foregrounded), handler.snapshot())
+        assertEquals(expected = listOf(backgrounded, foregrounded), actual = handler.snapshot())
     }
 
     @Test
     fun `stopping silences the observer`() {
         val handler = RecordingHandler()
-        val observer = DesktopLifecycleObserver(handler, settleDelayMs = settleMs)
+        val observer = DesktopLifecycleObserver(handler = handler, settleDelayMs = settleMs)
         val window = Any()
-        observer.onWindowActivated(window)
+        observer.onWindowActivated(window = window)
         awaitSettle()
         handler.events.clear()
 
         observer.stop()
-        observer.onWindowDeactivated(window)
+        observer.onWindowDeactivated(window = window)
         awaitSettle()
 
         assertTrue(
-            handler.snapshot().isEmpty(),
-            "a stopped observer must not report: got ${handler.snapshot()}",
+            actual = handler.snapshot().isEmpty(),
+            message = "a stopped observer must not report: got ${handler.snapshot()}",
         )
     }
 }

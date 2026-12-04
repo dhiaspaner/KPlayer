@@ -16,4 +16,4 @@ import kplayer.core.state.MediaSource
  * security-scoped URL instead, and playing from one means holding
  * `startAccessingSecurityScopedResource` open for the life of the item.
  */
-actual fun PlatformFile.toMediaSource(): MediaSource = MediaSource.FilePath(path)
+actual fun PlatformFile.toMediaSource(): MediaSource = MediaSource.FilePath(path = path)

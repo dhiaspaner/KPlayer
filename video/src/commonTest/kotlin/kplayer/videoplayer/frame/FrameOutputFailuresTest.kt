@@ -18,17 +18,17 @@ class FrameOutputFailuresTest {
     @Test
     fun `the first reason wins and is logged once`() {
         val logged = mutableListOf<String>()
-        val failures = FrameOutputFailures(logged::add)
+        val failures = FrameOutputFailures(log = logged::add)
 
-        failures.report("planar buffer")
-        failures.report("planar buffer")
-        failures.report("something else entirely")
+        failures.report(reason = "planar buffer")
+        failures.report(reason = "planar buffer")
+        failures.report(reason = "something else entirely")
 
-        assertEquals("planar buffer", failures.failure.value)
-        assertEquals(1, logged.size, "a pump failing every tick must log once")
+        assertEquals(expected = "planar buffer", actual = failures.failure.value)
+        assertEquals(expected = 1, actual = logged.size, message = "a pump failing every tick must log once")
         assertTrue(
-            logged.single().startsWith("kplayer/frames:"),
-            "the line must carry the tag :ui logs the render half under: ${logged.single()}",
+            actual = logged.single().startsWith(prefix = "kplayer/frames:"),
+            message = "the line must carry the tag :ui logs the render half under: ${logged.single()}",
         )
     }
 
@@ -36,12 +36,12 @@ class FrameOutputFailuresTest {
     fun `clearing lets the next item report its own reason`() {
         val failures = FrameOutputFailures { }
 
-        failures.report("previous item")
+        failures.report(reason = "previous item")
         failures.clear()
-        assertNull(failures.failure.value)
+        assertNull(actual = failures.failure.value)
 
-        failures.report("this item")
-        assertEquals("this item", failures.failure.value)
+        failures.report(reason = "this item")
+        assertEquals(expected = "this item", actual = failures.failure.value)
     }
 
     @Test
@@ -52,9 +52,9 @@ class FrameOutputFailuresTest {
         // StateFlow.value reads are what the engines expose; this is the half a
         // plain @Volatile field could not do — a UI collecting the flow.
         seen += failures.failure.value
-        failures.report("no output")
+        failures.report(reason = "no output")
         seen += failures.failure.value
 
-        assertEquals(listOf(null, "no output"), seen)
+        assertEquals(expected = listOf(null, "no output"), actual = seen)
     }
 }

@@ -58,17 +58,17 @@ fun PlayPauseButton(
     onClick: () -> Unit = { state.playPause() },
 ) {
     Box(
-        modifier
-            .size(size)
-            .background(background, CircleShape)
-            .noRippleClickable(onClick),
+        modifier = modifier
+            .size(size = size)
+            .background(color = background, shape = CircleShape)
+            .noRippleClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        val glyph = Modifier.size(size * 0.45f)
-        if (state.playbackState.isPlaying) {
-            PlayerIcons.Pause(glyph, tint)
+        val glyph = Modifier.size(size = size * 0.45f)
+        if (state.pauseAvailable) {
+            PlayerIcons.Pause(modifier = glyph, tint = tint)
         } else {
-            PlayerIcons.Play(glyph, tint)
+            PlayerIcons.Play(modifier = glyph, tint = tint)
         }
     }
 }
@@ -99,24 +99,24 @@ fun TimeSeekBar(
     val duration = playbackState.durationMs
 
     // Engine caught up → hand the thumb back to it.
-    LaunchedEffect(playbackState.positionMs, seek.pendingSeekMs) {
-        if (seek.hasCaughtUp(playbackState.positionMs)) seek.settle()
+    LaunchedEffect(key1 = playbackState.positionMs, key2 = seek.pendingSeekMs) {
+        if (seek.hasCaughtUp(enginePositionMs = playbackState.positionMs)) seek.settle()
     }
     // …or it never will. Do not hold the thumb hostage.
-    LaunchedEffect(seek.pendingSeekMs) {
+    LaunchedEffect(key1 = seek.pendingSeekMs) {
         if (seek.pendingSeekMs == null) return@LaunchedEffect
-        delay(SeekInteractionDefaults.SETTLE_TIMEOUT_MS.milliseconds)
+        delay(duration = SeekInteractionDefaults.SETTLE_TIMEOUT_MS.milliseconds)
         seek.settle()
     }
 
     val interactionSource = remember { MutableInteractionSource() }
 
     Slider(
-        value = state.displayPositionMs.toFloat().coerceIn(0f, duration.coerceAtLeast(1L).toFloat()),
+        value = state.displayPositionMs.toFloat().coerceIn(minimumValue = 0f, maximumValue = duration.coerceAtLeast(minimumValue = 1L).toFloat()),
         valueRange = 0f..(if (duration > 0L) duration.toFloat() else 1f),
         enabled = playbackState.isSeekable,
-        onValueChange = { seek.onDrag(it.toLong()) },
-        onValueChangeFinished = { seek.onDragEnd()?.let { target -> state.seekTo(target) } },
+        onValueChange = { seek.onDrag(positionMs = it.toLong()) },
+        onValueChangeFinished = { seek.onDragEnd()?.let { target -> state.seekTo(positionMs = target) } },
         interactionSource = interactionSource,
         colors = SliderDefaults.colors(
             thumbColor = activeColor,
@@ -135,9 +135,9 @@ fun DurationText(
     color: Color = Color.White,
     showDuration: Boolean = true,
 ) {
-    val elapsed = formatPlaybackTime(state.displayPositionMs)
+    val elapsed = formatPlaybackTime(millis = state.displayPositionMs)
     val text = if (showDuration) {
-        "$elapsed / ${formatPlaybackTime(state.playbackState.durationMs)}"
+        "$elapsed / ${formatPlaybackTime(millis = state.playbackState.durationMs)}"
     } else {
         elapsed
     }
@@ -159,10 +159,10 @@ fun ScalingModeButton(
     tint: Color = Color.White,
 ) {
     Box(
-        modifier.size(size).noRippleClickable { state.cycleScalingMode() },
+        modifier = modifier.size(size = size).noRippleClickable { state.cycleScalingMode() },
         contentAlignment = Alignment.Center,
     ) {
-        PlayerIcons.Scaling(Modifier.size(size * 0.75f), tint, state.uiState.scalingMode)
+        PlayerIcons.Scaling(modifier = Modifier.size(size = size * 0.75f), tint = tint, mode = state.uiState.scalingMode)
     }
 }
 
@@ -181,10 +181,10 @@ fun FullscreenButton(
     tint: Color = Color.White,
 ) {
     Box(
-        modifier.size(size).noRippleClickable { state.toggleFullscreen() },
+        modifier = modifier.size(size = size).noRippleClickable { state.toggleFullscreen() },
         contentAlignment = Alignment.Center,
     ) {
-        PlayerIcons.Fullscreen(Modifier.size(size * 0.75f), tint, exit = state.uiState.isFullscreen)
+        PlayerIcons.Fullscreen(modifier = Modifier.size(size = size * 0.75f), tint = tint, exit = state.uiState.isFullscreen)
     }
 }
 
@@ -193,14 +193,14 @@ fun FullscreenButton(
 fun ErrorText(
     state: PlayerState<*>,
     modifier: Modifier = Modifier,
-    color: Color = Color(0xFFFF6B6B),
+    color: Color = Color(color = 0xFFFF6B6B),
 ) {
     val error = state.playbackState.errorMessage ?: return
     Text(
         text = error,
         color = color,
         style = MaterialTheme.typography.bodyMedium,
-        modifier = modifier.padding(16.dp),
+        modifier = modifier.padding(all = 16.dp),
     )
 }
 
@@ -209,7 +209,9 @@ fun ErrorText(
  * material ripple reads as a rendering artifact.
  */
 @Composable
-internal fun Modifier.noRippleClickable(onClick: () -> Unit): Modifier {
+internal fun Modifier.noRippleClickable(
+    onClick: () -> Unit,
+): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     return this.clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
 }

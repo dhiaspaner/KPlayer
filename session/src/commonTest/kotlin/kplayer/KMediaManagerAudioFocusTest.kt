@@ -28,26 +28,26 @@ class KMediaManagerAudioFocusTest {
         val player = FakePlayer()
 
         val manager = createManager(
-            player,
-            focusController
+            player = player,
+            focusController = focusController
         )
-        advanceUntilIdle()
+        runCurrent()
 
         player.loadAndPlay()
 
         assertEquals(
-            PlaybackStatus.Playing,
-            player.state.value.status
+            expected = PlaybackStatus.Playing,
+            actual = player.state.value.status
         )
 
         focusController.emitInterruption(
-            AudioInterruption.Began
+            interruption = AudioInterruption.Began
         )
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(
-            PlaybackStatus.Paused,
-            player.state.value.status
+            expected = PlaybackStatus.Paused,
+            actual = player.state.value.status
         )
 
         manager.release()
@@ -59,31 +59,31 @@ class KMediaManagerAudioFocusTest {
         val player = FakePlayer()
 
         val manager = createManager(
-            player,
-            focusController
+            player = player,
+            focusController = focusController
         )
-        advanceUntilIdle()
+        runCurrent()
 
         player.loadAndPlay()
 
         focusController.emitInterruption(
-            AudioInterruption.Began
+            interruption = AudioInterruption.Began
         )
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(
-            PlaybackStatus.Paused,
-            player.state.value.status
+            expected = PlaybackStatus.Paused,
+            actual = player.state.value.status
         )
 
         focusController.emitInterruption(
-            AudioInterruption.Ended(systemAllowsResume = true)
+            interruption = AudioInterruption.Ended(systemAllowsResume = true)
         )
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(
-            PlaybackStatus.Playing,
-            player.state.value.status
+            expected = PlaybackStatus.Playing,
+            actual = player.state.value.status
         )
 
         manager.release()
@@ -95,21 +95,21 @@ class KMediaManagerAudioFocusTest {
         val player = FakePlayer()
 
         val manager = createManager(
-            player,
-            focusController
+            player = player,
+            focusController = focusController
         )
-        advanceUntilIdle()
+        runCurrent()
 
         player.loadAndPlay()
 
         focusController.emitInterruption(
-            AudioInterruption.Began
+            interruption = AudioInterruption.Began
         )
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(
-            PlaybackStatus.Paused,
-            player.state.value.status
+            expected = PlaybackStatus.Paused,
+            actual = player.state.value.status
         )
 
         manager.release()
@@ -121,25 +121,25 @@ class KMediaManagerAudioFocusTest {
         val player = FakePlayer()
 
         val manager = createManager(
-            player,
-            focusController
+            player = player,
+            focusController = focusController
         )
-        advanceUntilIdle()
+        runCurrent()
 
         player.loadAndPlay()
 
         // MediaPlayerDefault duckPolicy = LowerVolume(0.2)
-        focusController.emitInterruption(AudioInterruption.DuckBegan)
-        advanceUntilIdle()
+        focusController.emitInterruption(interruption = AudioInterruption.DuckBegan)
+        runCurrent()
 
-        assertEquals(PlaybackStatus.Playing, player.state.value.status) // never pauses
-        assertEquals(0.2f, player.state.value.volume)
+        assertEquals(expected = PlaybackStatus.Playing, actual = player.state.value.status) // never pauses
+        assertEquals(expected = 0.2f, actual = player.state.value.volume)
 
-        focusController.emitInterruption(AudioInterruption.DuckEnded)
-        advanceUntilIdle()
+        focusController.emitInterruption(interruption = AudioInterruption.DuckEnded)
+        runCurrent()
 
-        assertEquals(PlaybackStatus.Playing, player.state.value.status)
-        assertEquals(1f, player.state.value.volume) // restored
+        assertEquals(expected = PlaybackStatus.Playing, actual = player.state.value.status)
+        assertEquals(expected = 1f, actual = player.state.value.volume) // restored
 
         manager.release()
     }
@@ -149,19 +149,19 @@ class KMediaManagerAudioFocusTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 private fun TestScope.createManager(
     player: FakePlayer,
-    focusController: AudioSession
+    focusController: AudioSession,
 ): KMediaManager<FakePlaybackState, FakePlayer> {
     val manager = KMediaManager(
         player = player,
         playbackInterruptionHandler = DefaultPlaybackInterruptionHandler(
-            config = MutableStateFlow(InterruptionConfig.MediaPlayerDefault),
+            config = MutableStateFlow(value = InterruptionConfig.MediaPlayerDefault),
             player = player,
             audioSession = focusController,
         ),
         observers = emptyList(),
         audioSessionCoordinator = AudioSessionCoordinator(
             session = focusController,
-            config = MutableStateFlow(AudioSessionConfig(mode = AudioSessionMode.Music)),
+            config = MutableStateFlow(value = AudioSessionConfig(mode = AudioSessionMode.Music)),
         ),
         scope = backgroundScope,
     )

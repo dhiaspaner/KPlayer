@@ -18,10 +18,10 @@ actual fun AudioPlayer(
 
     player { WebAudioPlayer() }
 
-    interruptionConfig(interruptionConfig)
+    interruptionConfig(config = interruptionConfig)
     // Carried for parity only: the browser picks its own output routing and there
     // is no session category to map the mode onto.
-    mode(audioSessionMode)
+    mode(mode = audioSessionMode)
 }
 
 /**
@@ -37,11 +37,15 @@ actual fun AudioPlayer(
 class WebAudioPlayer private constructor(
     private val webEngine: HtmlAudioEngine,
     scope: CoroutineScope,
-) : EngineMediaPlayer<AudioPlayerState>(webEngine, AudioPlayerState(), scope) {
+) : EngineMediaPlayer<AudioPlayerState>(engine = webEngine, initialState = AudioPlayerState(), scope = scope) {
+
+    init {
+        webEngine.transport = kplayer.core.player.BrowserTransport(dispatch = ::onAction) { state.value.positionMs }
+    }
 
     constructor(
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-    ) : this(HtmlAudioEngine(), scope)
+        scope: CoroutineScope = CoroutineScope(context = SupervisorJob() + Dispatchers.Main),
+    ) : this(webEngine = HtmlAudioEngine(), scope = scope)
 
     /**
      * The underlying element, exposed for integrations that need it — wiring up the

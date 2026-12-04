@@ -1,4 +1,5 @@
-import io.github.kotlin.videoplayer.generated.resources.Res
+import platform.AVFoundation.currentItem
+import platform.AVFoundation.rate
 import kotlinx.cinterop.BetaInteropApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,7 +11,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSData
 import platform.Foundation.NSDate
@@ -24,7 +24,9 @@ import platform.Foundation.create
 import platform.Foundation.dateWithTimeIntervalSinceNow
 import platform.Foundation.runUntilDate
 import platform.Foundation.writeToURL
+import kplayer.sampleVideoBase64
 import kplayer.IosVideoPlayer
+import kplayer.core.event.PlaybackEvent
 import kplayer.core.state.PlaybackStatus
 import kplayer.core.state.MediaSource
 import kotlin.test.BeforeTest
@@ -45,8 +47,7 @@ import kotlin.test.BeforeTest
  * observer *logic itself* belongs in a separate fake-engine wiring test —
  * this file is specifically for proving the real plumbing works.
  *
- * Suggested location: iosTest/kotlin/videoplayer/IosVideoPlayerCouplingTest.kt
- * Run with: ./gradlew :shared:iosSimulatorArm64Test
+ * Run on a booted simulator with ./gradlew :video:iosSimulatorArm64Test.
  */
 @OptIn(ExperimentalForeignApi::class)
 class IosVideoPlayerCouplingTest {
@@ -57,17 +58,56 @@ class IosVideoPlayerCouplingTest {
 
     @BeforeTest
     fun setup() {
-        runBlocking {
-            // 1. Read the local fixed asset bytes into memory
-            val bytes = Res.readBytes("files/video_test_fixed.mp4")
+        testLoaderDelegate = TestVideoBytesLoader(videoBytes = kotlin.io.encoding.Base64.decode(source = sampleVideoBase64))
+        sampleFile = "mockfile://fixture/video_test.mp4"
+    }
 
-            // 2. Initialize our native delegate with the video memory block
-            testLoaderDelegate = TestVideoBytesLoader(bytes)
-
-            // 3. Set your sampleFile string parameter using our secure custom URL scheme
-            sampleFile = "mockfile://video_test.mp4"
+    @Test
+    fun seekingPreservesNativeRateAndPause() {
+        val player = IosVideoPlayer()
+        var settled = 0
+        val observer = CoroutineScope(context = Dispatchers.Main.immediate).launch {
+            player.events.collect { if (it == PlaybackEvent.SeekSettled) settled++ }
+        }
+        try {
+            player.testResourceLoaderDelegate = testLoaderDelegate
+            player.load(source = MediaSource.Url(value = sampleFile))
+            assertTrue(actual = awaitUntil(timeoutSeconds = 5.0) { player.state.value.status == PlaybackStatus.Playing })
+            player.setPlaybackSpeed(speed = 0.75f)
+            assertTrue(actual = awaitUntil(timeoutSeconds = 2.0) { player.avPlayer.rate == 0.75f })
+            player.seekTo(positionMs = 300)
+            assertTrue(actual = awaitUntil(timeoutSeconds = 2.0) { settled == 1 })
+            assertEquals(expected = 0.75f, actual = player.avPlayer.rate)
+            player.pause()
+            assertTrue(actual = awaitUntil(timeoutSeconds = 2.0) { player.state.value.status == PlaybackStatus.Paused })
+            player.seekTo(positionMs = 600)
+            assertTrue(actual = awaitUntil(timeoutSeconds = 2.0) { settled == 2 })
+            assertEquals(expected = 0f, actual = player.avPlayer.rate)
+            player.play()
+            assertTrue(actual = awaitUntil(timeoutSeconds = 2.0) { player.avPlayer.rate == 0.75f })
+        } finally {
+            observer.cancel()
+            releaseAndAwait(player = player)
         }
     }
+
+    @Test
+    fun replacingAnItemWithTheSameURLPreservesPauseIntent() {
+        val player = IosVideoPlayer()
+        try {
+            player.testResourceLoaderDelegate = testLoaderDelegate
+            player.load(source = MediaSource.FilePath(path = sampleFile))
+            player.pause()
+            player.load(source = MediaSource.FilePath(path = sampleFile))
+            assertTrue(actual = awaitUntil(timeoutSeconds = 5.0) { player.state.value.durationMs in EXPECTED_DURATION_MS_RANGE })
+            assertEquals(expected = 2L, actual = player.state.value.details.generation)
+            assertEquals(expected = false, actual = player.state.value.playWhenReady)
+            assertEquals(expected = 0f, actual = player.avPlayer.rate)
+        } finally {
+            releaseAndAwait(player = player)
+        }
+    }
+
     @Test
     fun `loading a real local file reaches Playing with correct duration`() {
         val player = IosVideoPlayer()
@@ -75,25 +115,23 @@ class IosVideoPlayerCouplingTest {
             // Assign the test delegate you built in @BeforeTest straight to the player property
             player.testResourceLoaderDelegate = testLoaderDelegate
 
-            // Load your custom asset string
-            player.load(MediaSource.Url(sampleFile))
+            // Exercise the resource loader as well as the file-backed cases.
+            player.load(source = MediaSource.Url(value = sampleFile))
 
             val reached = awaitUntil(timeoutSeconds = 5.0) {
                 player.state.value.status == PlaybackStatus.Playing ||
                         player.state.value.status == PlaybackStatus.Error
             }
 
-            println("State status: ${player.state.value.status}")
-            println("State error: ${player.state.value.errorMessage}")
 
-            assertTrue(reached, "Player never left Buffering: ${player.state.value}")
-            assertEquals(PlaybackStatus.Playing, player.state.value.status)
+            assertTrue(actual = reached, message = "Player never left Buffering: ${player.state.value}")
+            assertEquals(expected = PlaybackStatus.Playing, actual = player.state.value.status)
             assertTrue(
-                player.state.value.durationMs in EXPECTED_DURATION_MS_RANGE,
-                "Unexpected durationMs: ${player.state.value.durationMs}"
+                actual = player.state.value.durationMs in EXPECTED_DURATION_MS_RANGE,
+                message = "Unexpected durationMs: ${player.state.value.durationMs}"
             )
         } finally {
-            releaseAndAwait(player)
+            releaseAndAwait(player = player)
         }
     }
 
@@ -101,37 +139,37 @@ class IosVideoPlayerCouplingTest {
     fun `loading a nonexistent file reaches Error`() {
         val player = IosVideoPlayer()
         try {
-            player.load(MediaSource.Url("/nonexistent/file.mp4"))
+            player.load(source = MediaSource.Url(value = "/nonexistent/file.mp4"))
 
             val reached = awaitUntil(timeoutSeconds = 5.0) {
                 player.state.value.status == PlaybackStatus.Error
             }
-            assertTrue(reached, "Expected Error status, got: ${player.state.value.status}")
+            assertTrue(actual = reached, message = "Expected Error status, got: ${player.state.value.status}")
         } finally {
-            releaseAndAwait(player)
+            releaseAndAwait(player = player)
         }
     }
 
     @Test
-    fun `stop does not leak a transient Paused state from the rate KVO race`() {
+    fun `stop does not leak a transient Paused state from a queued activity observation`() {
         val player = IosVideoPlayer()
         player.testResourceLoaderDelegate = testLoaderDelegate
         val statusHistory = mutableListOf<PlaybackStatus>()
-        val collectorJob: Job = CoroutineScope(Dispatchers.Main).launch {
-            player.state.collect { statusHistory.add(it.status) }
+        val collectorJob: Job = CoroutineScope(context = Dispatchers.Main).launch {
+            player.state.collect { statusHistory.add(element = it.status) }
         }
 
         try {
-            player.load(MediaSource.Url(sampleFile))
+            player.load(source = MediaSource.FilePath(path = sampleFile))
             assertTrue(
-                awaitUntil(5.0) { player.state.value.status == PlaybackStatus.Playing },
-                "Never reached Playing: $statusHistory"
+                actual = awaitUntil(timeoutSeconds = 5.0) { player.state.value.status == PlaybackStatus.Playing },
+                message = "Never reached Playing: $statusHistory"
             )
 
             player.stop()
             assertTrue(
-                awaitUntil(2.0) { player.state.value.status == PlaybackStatus.Stopped },
-                "Never reached Stopped: $statusHistory"
+                actual = awaitUntil(timeoutSeconds = 2.0) { player.state.value.status == PlaybackStatus.Stopped },
+                message = "Never reached Stopped: $statusHistory"
             )
 
             // The real bug this guards against: player.pause() inside stop()
@@ -140,14 +178,14 @@ class IosVideoPlayerCouplingTest {
             // "ignore spurious pause after stop" guard does nothing, and a
             // transient Paused leaks into the stream before Stopped settles.
             assertEquals(
-                false,
-                statusHistory.contains(PlaybackStatus.Paused),
-                "stop() leaked a transient Paused state before settling to Stopped: $statusHistory"
+                expected = false,
+                actual = statusHistory.contains(element = PlaybackStatus.Paused),
+                message = "stop() leaked a transient Paused state before settling to Stopped: $statusHistory"
             )
-            assertEquals(0L, player.state.value.positionMs)
+            assertEquals(expected = 0L, actual = player.state.value.positionMs)
         } finally {
             collectorJob.cancel()
-            releaseAndAwait(player)
+            releaseAndAwait(player = player)
         }
     }
 
@@ -156,46 +194,49 @@ class IosVideoPlayerCouplingTest {
         val player = IosVideoPlayer()
         player.testResourceLoaderDelegate = testLoaderDelegate
         try {
-            player.load(MediaSource.FilePath(sampleFile))
+            player.load(source = MediaSource.FilePath(path = sampleFile))
             assertTrue(
-                awaitUntil(5.0) { player.state.value.status == PlaybackStatus.Playing },
-                "Never reached Playing before end-of-playback check"
+                actual = awaitUntil(timeoutSeconds = 5.0) { player.state.value.status == PlaybackStatus.Playing },
+                message = "Never reached Playing before end-of-playback check"
             )
 
             val reached = awaitUntil(timeoutSeconds = SAMPLE_VIDEO_DURATION_SECONDS + 5.0) {
                 player.state.value.status == PlaybackStatus.Completed
             }
-            assertTrue(reached, "Never reached Completed: ${player.state.value.status}")
+            assertTrue(actual = reached, message = "Never reached Completed: ${player.state.value.status}")
         } finally {
-            releaseAndAwait(player)
+            releaseAndAwait(player = player)
         }
     }
 
     @Test
-    fun `pause after play reaches Paused via real rate KVO`() {
+    fun `pause after play reaches Paused via timeControlStatus`() {
         val player = IosVideoPlayer()
         player.testResourceLoaderDelegate = testLoaderDelegate
         try {
-            player.load(MediaSource.FilePath(sampleFile))
-            assertTrue(awaitUntil(5.0) { player.state.value.status == PlaybackStatus.Playing })
+            player.load(source = MediaSource.FilePath(path = sampleFile))
+            assertTrue(actual = awaitUntil(timeoutSeconds = 5.0) { player.state.value.status == PlaybackStatus.Playing })
 
             player.pause()
             assertTrue(
-                awaitUntil(2.0) { player.state.value.status == PlaybackStatus.Paused },
-                "Never reached Paused after pause(): ${player.state.value.status}"
+                actual = awaitUntil(timeoutSeconds = 2.0) { player.state.value.status == PlaybackStatus.Paused },
+                message = "Never reached Paused after pause(): ${player.state.value.status}"
             )
         } finally {
-            releaseAndAwait(player)
+            releaseAndAwait(player = player)
         }
     }
 
     // ── Test harness helpers ───────────────────────────────────────────────
 
-    private fun awaitUntil(timeoutSeconds: Double, condition: () -> Boolean): Boolean {
-        val deadline = NSDate.dateWithTimeIntervalSinceNow(timeoutSeconds)
-        while (NSDate().compare(deadline) == NSOrderedAscending) {
+    private fun awaitUntil(
+        timeoutSeconds: Double,
+        condition: () -> Boolean,
+    ): Boolean {
+        val deadline = NSDate.dateWithTimeIntervalSinceNow(secs = timeoutSeconds)
+        while (NSDate().compare(other = deadline) == NSOrderedAscending) {
             if (condition()) return true
-            NSRunLoop.currentRunLoop.runUntilDate(NSDate.dateWithTimeIntervalSinceNow(0.05))
+            NSRunLoop.currentRunLoop.runUntilDate(limitDate = NSDate.dateWithTimeIntervalSinceNow(secs = 0.05))
         }
         return condition()
     }
@@ -207,9 +248,11 @@ class IosVideoPlayerCouplingTest {
      * value observers were still registered") if `player` — and the
      * AVPlayer it owns — is torn down before its KVO observers are removed.
      */
-    private fun releaseAndAwait(player: IosVideoPlayer) {
+    private fun releaseAndAwait(
+        player: IosVideoPlayer,
+    ) {
         player.release()
-        awaitUntil(2.0) { player.state.value.status == PlaybackStatus.Released }
+        assertTrue(actual = awaitUntil(timeoutSeconds = 2.0) { player.state.value.status == PlaybackStatus.Released })
     }
 
 
@@ -223,29 +266,32 @@ class IosVideoPlayerCouplingTest {
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 fun ByteArray.toNSData(): NSData = memScoped {
-    NSData.create(bytes = allocArrayOf(this@toNSData), length = this@toNSData.size.toULong())
+    NSData.create(bytes = allocArrayOf(elements = this@toNSData), length = this@toNSData.size.toULong())
 }
 
-fun writeToTempFile(bytes: ByteArray, name: String): String {
+fun writeToTempFile(
+    bytes: ByteArray,
+    name: String,
+): String {
     val fileManager = NSFileManager.defaultManager
 
     // Grab the actual Caches directory mapped inside the Simulator's environment
-    val cachesUrls = fileManager.URLsForDirectory(NSCachesDirectory, NSUserDomainMask)
+    val cachesUrls = fileManager.URLsForDirectory(directory = NSCachesDirectory, inDomains = NSUserDomainMask)
     val cachesDirUrl = cachesUrls.first() as NSURL
 
     // Construct the fully qualified file URL
-    val fileUrl = cachesDirUrl.URLByAppendingPathComponent(name) ?:
-    throw IllegalStateException("Could not append path component: $name")
+    val fileUrl = cachesDirUrl.URLByAppendingPathComponent(pathComponent = name) ?:
+    throw IllegalStateException(message = "Could not append path component: $name")
 
     // Convert the Kotlin ByteArray to NSData
     val data = bytes.toNSData()
 
     // Write the binary data atomically to the validated sandbox location
-    val success = data.writeToURL(fileUrl, atomically = true)
+    val success = data.writeToURL(url = fileUrl, atomically = true)
     if (!success) {
-        throw IllegalStateException("Failed to write video bytes to sandboxed URL: ${fileUrl.path}")
+        throw IllegalStateException(message = "Failed to write video bytes to sandboxed URL: ${fileUrl.path}")
     }
 
     // Return the absolute path string expected by VideoSource.FilePath
-    return fileUrl.path ?: throw IllegalStateException("URL path string representation is null")
+    return fileUrl.path ?: throw IllegalStateException(message = "URL path string representation is null")
 }

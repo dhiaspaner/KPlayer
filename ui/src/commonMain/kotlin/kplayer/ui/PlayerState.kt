@@ -64,7 +64,7 @@ class PlayerState<S : PlaybackState>(
     // Snapshot-backed, so a template reading `playbackState` is subscribed to it
     // and recomposes on the next engine emission. A plain field would leave the
     // controls frozen at whatever the first composition saw.
-    private var _playbackState by mutableStateOf(playbackState)
+    private var _playbackState by mutableStateOf(value = playbackState)
 
     /** Latest engine state. Read-only here; the owner pushes updates in. */
     val playbackState: S get() = _playbackState
@@ -80,11 +80,15 @@ class PlayerState<S : PlaybackState>(
      * Called for you by [rememberPlayerState] on every recomposition; call it
      * directly only when driving a [PlayerState] you built yourself.
      */
-    fun updatePlaybackState(state: S) {
+    fun updatePlaybackState(
+        state: S,
+    ) {
         _playbackState = state
     }
 
-    internal fun updateActionHandler(onPlaybackAction: (PlaybackAction) -> Unit) {
+    internal fun updateActionHandler(
+        onPlaybackAction: (PlaybackAction) -> Unit,
+    ) {
         actionHandler = onPlaybackAction
     }
 
@@ -95,7 +99,9 @@ class PlayerState<S : PlaybackState>(
      * [rememberPlayerState] intercepts all of them at once — analytics, logging,
      * a confirmation gate, a remote transport.
      */
-    fun dispatch(action: PlaybackAction) = actionHandler(action)
+    fun dispatch(
+        action: PlaybackAction,
+    ) = actionHandler(action)
 
     /**
      * The position controls should render: the finger's target while scrubbing,
@@ -105,7 +111,7 @@ class PlayerState<S : PlaybackState>(
      * what keeps a time label and a seek bar agreeing mid-drag.
      */
     val displayPositionMs: Long
-        get() = seekInteractionState.displayPosition(playbackState.positionMs)
+        get() = seekInteractionState.displayPosition(enginePositionMs = playbackState.positionMs)
 
     /** True while the user holds the seek bar thumb. */
     val isScrubbing: Boolean
@@ -120,23 +126,34 @@ class PlayerState<S : PlaybackState>(
      * has no toggle — and adding one would force both platform backends to
      * handle a command that is really a UI affordance.
      */
-    fun playPause() = if (playbackState.isPlaying) pause() else play()
+    val pauseAvailable: Boolean get() = playbackState.isPlaying ||
+        (playbackState.playWhenReady && playbackState.status == kplayer.core.state.PlaybackStatus.Buffering)
 
-    fun play() = dispatch(PlaybackAction.Play)
+    fun playPause() = if (pauseAvailable) pause() else play()
 
-    fun pause() = dispatch(PlaybackAction.Pause)
+    fun play() = dispatch(action = PlaybackAction.Play)
 
-    fun seekTo(positionMs: Long) = dispatch(PlaybackAction.SeekTo(positionMs))
+    fun pause() = dispatch(action = PlaybackAction.Pause)
+
+    fun seekTo(
+        positionMs: Long,
+    ) = dispatch(action = PlaybackAction.SeekTo(positionMs = positionMs))
 
     /** Seeks relative to what the user currently sees, clamped to the media. */
-    fun seekBy(deltaMs: Long) =
-        seekTo((displayPositionMs + deltaMs).coerceIn(0L, playbackState.durationMs.coerceAtLeast(0L)))
+    fun seekBy(
+        deltaMs: Long,
+    ) =
+        seekTo(positionMs = (displayPositionMs + deltaMs).coerceIn(minimumValue = 0L, maximumValue = playbackState.durationMs.coerceAtLeast(minimumValue = 0L)))
 
-    fun setVolume(volume: Float) = dispatch(PlaybackAction.SetVolume(volume.coerceIn(0f, 1f)))
+    fun setVolume(
+        volume: Float,
+    ) = dispatch(action = PlaybackAction.SetVolume(volume = volume.coerceIn(minimumValue = 0f, maximumValue = 1f)))
 
-    fun setPlaybackSpeed(speed: Float) = dispatch(PlaybackAction.SetPlaybackSpeed(speed))
+    fun setPlaybackSpeed(
+        speed: Float,
+    ) = dispatch(action = PlaybackAction.SetPlaybackSpeed(speed = speed))
 
-    fun stop() = dispatch(PlaybackAction.Stop)
+    fun stop() = dispatch(action = PlaybackAction.Stop)
 
     // ── UI-only commands ──────────────────────────────────────────────────────
     // These never reach the engine; they are pure presentation, so they go
@@ -151,7 +168,9 @@ class PlayerState<S : PlaybackState>(
 
     fun cycleScalingMode() = uiState.cycleScalingMode()
 
-    fun setScalingMode(mode: VideoScalingMode) = uiState.setScalingMode(mode)
+    fun setScalingMode(
+        mode: VideoScalingMode,
+    ) = uiState.setScalingMode(mode = mode)
 
     fun toggleFullscreen() = uiState.toggleFullscreen()
 }
@@ -180,14 +199,14 @@ fun <S : PlaybackState> rememberPlayerState(
     // swapping identity, and the state object must follow. Not keyed on
     // playbackState or the handler — those are refreshed below instead, which is
     // the whole point of a stable holder.
-    val state = remember(uiStateHolder, seekInteractionState) {
-        PlayerState(playbackState, uiStateHolder, seekInteractionState, onPlaybackAction)
+    val state = remember(key1 = uiStateHolder, key2 = seekInteractionState) {
+        PlayerState(playbackState = playbackState, uiState = uiStateHolder, seekInteractionState = seekInteractionState, onPlaybackAction = onPlaybackAction)
     }
 
     // Written during composition, read by everything composed after — the same
     // forward-flowing shape as rememberUpdatedState.
-    state.updatePlaybackState(playbackState)
-    state.updateActionHandler(onPlaybackAction)
+    state.updatePlaybackState(state = playbackState)
+    state.updateActionHandler(onPlaybackAction = onPlaybackAction)
 
     return state
 }

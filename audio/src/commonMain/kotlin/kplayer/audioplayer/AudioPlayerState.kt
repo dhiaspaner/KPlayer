@@ -1,6 +1,7 @@
 package kplayer.audioplayer
 
 import kplayer.core.state.MediaSource
+import kplayer.core.state.PlaybackDetails
 import kplayer.core.state.PlaybackError
 import kplayer.core.state.PlaybackStatus
 import kplayer.core.state.PlayerState
@@ -24,6 +25,7 @@ data class AudioPlayerState(
     override val volume: Float = 1f,
     override val error: PlaybackError? = null,
     override val source: MediaSource? = null,
+    override val details: PlaybackDetails = PlaybackDetails(),
 ) : PlayerState<AudioPlayerState> {
 
     /** Forwards to [copy]; defaults live on [PlayerState.copyBase]. */
@@ -37,7 +39,9 @@ data class AudioPlayerState(
         volume: Float,
         error: PlaybackError?,
         source: MediaSource?,
+        details: PlaybackDetails,
     ) = copy(
+        details = details,
         status = status,
         playWhenReady = playWhenReady,
         positionMs = positionMs,

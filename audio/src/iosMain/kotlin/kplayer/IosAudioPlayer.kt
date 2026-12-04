@@ -22,15 +22,15 @@ import platform.AVFoundation.AVPlayer
 class IosAudioPlayer private constructor(
     private val avEngine: AvAudioEngine,
     scope: CoroutineScope,
-) : EngineMediaPlayer<AudioPlayerState>(avEngine, AudioPlayerState(), scope) {
+) : EngineMediaPlayer<AudioPlayerState>(engine = avEngine, initialState = AudioPlayerState(), scope = CoroutineScope(context = scope.coroutineContext + Dispatchers.Main)) {
 
     /**
      * @param scope scope every [PlaybackAction] is dispatched on. Must be
      *   main-thread bound — `AVPlayer` mutation off the main thread is undefined.
      */
     constructor(
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-    ) : this(AvAudioEngine(), scope)
+        scope: CoroutineScope = CoroutineScope(context = SupervisorJob() + Dispatchers.Main),
+    ) : this(avEngine = AvAudioEngine(), scope = scope)
 
     /**
      * The engine instance, exposed for integrations that need the real `AVPlayer` —

@@ -15,67 +15,67 @@ import kotlin.test.assertTrue
 class GraphIdentityTest {
 
     private fun lights() = graph {
-        initialState(Light.Red)
-        state(Light.Red) { on<Signal.Go> { transitionTo(Light.Green) } }
-        state(Light.Green) { on<Signal.Halt> { transitionTo(Light.Red) } }
+        initialState(id = Light.Red)
+        state(id = Light.Red) { on<Signal.Go> { transitionTo(id = Light.Green) } }
+        state(id = Light.Green) { on<Signal.Halt> { transitionTo(id = Light.Red) } }
     }
 
     // ── Node and MachineState ─────────────────────────────────────────────────
 
     @Test
     fun `nodes compare by id and ignore their hooks`() {
-        val bare = Node(Light.Red)
-        val decorated = Node(Light.Red).apply {
+        val bare = Node(id = Light.Red)
+        val decorated = Node(id = Light.Red).apply {
             onEnter = StateVisitor { _, _ -> }
             decision = Decision { _, _ -> Signal.Go }
         }
 
-        assertEquals(bare, decorated)
-        assertEquals(bare.hashCode(), decorated.hashCode())
+        assertEquals(expected = bare, actual = decorated)
+        assertEquals(expected = bare.hashCode(), actual = decorated.hashCode())
     }
 
     @Test
     fun `a node with a different id is a different node`() {
-        assertNotEquals(Node(Light.Red), Node(Light.Green))
+        assertNotEquals(illegal = Node(id = Light.Red), actual = Node(id = Light.Green))
     }
 
     @Test
     fun `a hand-built Dwelling equals the one a transition commits`() {
         val machine = lights().start()
 
-        machine.consume(Signal.Go)
+        machine.consume(event = Signal.Go)
 
-        assertEquals(MachineState.Dwelling(Light.Green), machine.currentState)
+        assertEquals(expected = MachineState.Dwelling(state = Light.Green), actual = machine.currentState)
     }
 
     @Test
     fun `Inactive carries the sentinel InactiveState`() {
-        assertEquals(MachineState.InactiveState, MachineState.Inactive().id)
+        assertEquals(expected = MachineState.InactiveState, actual = MachineState.Inactive().id)
     }
 
     @Test
     fun `Traversing identifies itself by the pair of endpoints`() {
-        val traversing = MachineState.Traversing(Light.Red to Light.Green)
+        val traversing = MachineState.Traversing(edge = Light.Red to Light.Green)
 
         assertEquals(
-            MachineState.CompoundState(Light.Red, Light.Green),
-            traversing.id,
+            expected = MachineState.CompoundState(from = Light.Red, to = Light.Green),
+            actual = traversing.id,
         )
     }
 
     @Test
     fun `Traversing keeps the event that triggered it`() {
-        val traversing = MachineState.Traversing(Light.Red to Light.Green, trigger = Signal.Go)
+        val traversing = MachineState.Traversing(edge = Light.Red to Light.Green, trigger = Signal.Go)
 
-        assertEquals(Signal.Go, traversing.trigger)
+        assertEquals(expected = Signal.Go, actual = traversing.trigger)
     }
 
     // ── Graph ─────────────────────────────────────────────────────────────────
 
     @Test
     fun `two graphs built from the same declaration are equal`() {
-        assertEquals(lights(), lights())
-        assertEquals(lights().hashCode(), lights().hashCode())
+        assertEquals(expected = lights(), actual = lights())
+        assertEquals(expected = lights().hashCode(), actual = lights().hashCode())
     }
 
     @Test
@@ -83,26 +83,26 @@ class GraphIdentityTest {
         val a = lights().start()
         val b = lights().start()
 
-        a.consume(Signal.Go)
+        a.consume(event = Signal.Go)
 
-        assertNotEquals(a, b)
+        assertNotEquals(illegal = a, actual = b)
     }
 
     @Test
     fun `a graph with a different node set is not equal`() {
         val extra = graph {
-            initialState(Light.Red)
-            state(Light.Red) { on<Signal.Go> { transitionTo(Light.Green) } }
-            state(Light.Green) { on<Signal.Halt> { transitionTo(Light.Red) } }
-            state(Light.Yellow) {}
+            initialState(id = Light.Red)
+            state(id = Light.Red) { on<Signal.Go> { transitionTo(id = Light.Green) } }
+            state(id = Light.Green) { on<Signal.Halt> { transitionTo(id = Light.Red) } }
+            state(id = Light.Yellow) {}
         }
 
-        assertNotEquals(lights(), extra)
+        assertNotEquals(illegal = lights(), actual = extra)
     }
 
     @Test
     fun `a graph never equals a non-graph`() {
-        assertTrue(lights() != Any())
+        assertTrue(actual = lights() != Any())
     }
 
     // ── Rendering ─────────────────────────────────────────────────────────────
@@ -111,26 +111,26 @@ class GraphIdentityTest {
     fun `currentStateName names the state rather than the wrapper`() {
         val machine = lights().start()
 
-        assertEquals("Red", machine.currentStateName)
+        assertEquals(expected = "Red", actual = machine.currentStateName)
     }
 
     @Test
     fun `toString names the dwell and its state`() {
         val machine = lights().start()
 
-        assertEquals("Dwelling on Red", machine.toString())
+        assertEquals(expected = "Dwelling on Red", actual = machine.toString())
     }
 
     @Test
     fun `toString renders an inactive graph without a state`() {
-        assertEquals("Inactive", lights().toString())
+        assertEquals(expected = "Inactive", actual = lights().toString())
     }
 
     @Test
     fun `toString renders a traversal as an arrow between endpoints`() {
         val machine = lights().start()
-        machine.currentState = MachineState.Traversing(Light.Red to Light.Green)
+        machine.currentState = MachineState.Traversing(edge = Light.Red to Light.Green)
 
-        assertEquals("Traversing from Red -> Green", machine.toString())
+        assertEquals(expected = "Traversing from Red -> Green", actual = machine.toString())
     }
 }

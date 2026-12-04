@@ -42,7 +42,7 @@ class OutputRouteTest {
 
     @Test
     fun `the built-in speaker is not external`() {
-        assertFalse(builtInSpeaker.isExternal)
+        assertFalse(actual = builtInSpeaker.isExternal)
     }
 
     /**
@@ -53,15 +53,15 @@ class OutputRouteTest {
     @Test
     fun `the headphone jack is external despite a built-in transport`() {
         assertTrue(
-            headphoneJack.isExternal,
-            "a built-in device with the headphone data source is still headphones",
+            actual = headphoneJack.isExternal,
+            message = "a built-in device with the headphone data source is still headphones",
         )
     }
 
     @Test
     fun `every non built-in transport is external`() {
         listOf(airPods, usbInterface, hdmiTv).forEach {
-            assertTrue(it.isExternal, "transport ${it.transportType} should be external")
+            assertTrue(actual = it.isExternal, message = "transport ${it.transportType} should be external")
         }
     }
 
@@ -69,7 +69,7 @@ class OutputRouteTest {
     fun `a device with no data source is judged on transport alone`() {
         val unknownBuiltIn = OutputRoute(deviceId = 9, transportType = TRANSPORT_BUILT_IN, dataSource = null)
 
-        assertFalse(unknownBuiltIn.isExternal)
+        assertFalse(actual = unknownBuiltIn.isExternal)
     }
 
     // ── The transitions that matter ───────────────────────────────────────────
@@ -77,24 +77,24 @@ class OutputRouteTest {
     @Test
     fun `unplugging headphones begins an interruption`() {
         assertEquals(
-            InterruptionEvent.Began(InterruptionCause.HeadphonesDisconnected),
-            outputRouteInterruption(headphoneJack, builtInSpeaker),
+            expected = InterruptionEvent.Began(cause = InterruptionCause.HeadphonesDisconnected),
+            actual = outputRouteInterruption(previous = headphoneJack, current = builtInSpeaker),
         )
     }
 
     @Test
     fun `AirPods going away begins an interruption`() {
         assertEquals(
-            InterruptionEvent.Began(InterruptionCause.HeadphonesDisconnected),
-            outputRouteInterruption(airPods, builtInSpeaker),
+            expected = InterruptionEvent.Began(cause = InterruptionCause.HeadphonesDisconnected),
+            actual = outputRouteInterruption(previous = airPods, current = builtInSpeaker),
         )
     }
 
     @Test
     fun `plugging headphones in ends the interruption`() {
         assertEquals(
-            InterruptionEvent.Ended(InterruptionCause.HeadphonesDisconnected),
-            outputRouteInterruption(builtInSpeaker, airPods),
+            expected = InterruptionEvent.Ended(cause = InterruptionCause.HeadphonesDisconnected),
+            actual = outputRouteInterruption(previous = builtInSpeaker, current = airPods),
         )
     }
 
@@ -106,8 +106,8 @@ class OutputRouteTest {
     @Test
     fun `losing an HDMI output counts the same as losing headphones`() {
         assertEquals(
-            InterruptionEvent.Began(InterruptionCause.HeadphonesDisconnected),
-            outputRouteInterruption(hdmiTv, builtInSpeaker),
+            expected = InterruptionEvent.Began(cause = InterruptionCause.HeadphonesDisconnected),
+            actual = outputRouteInterruption(previous = hdmiTv, current = builtInSpeaker),
         )
     }
 
@@ -117,20 +117,20 @@ class OutputRouteTest {
     fun `swapping one pair of headphones for another is not an interruption`() {
         // The user never stopped listening on something external, so nothing
         // should reach the policy engine — a pause here would be gratuitous.
-        assertNull(outputRouteInterruption(airPods, usbInterface))
+        assertNull(actual = outputRouteInterruption(previous = airPods, current = usbInterface))
     }
 
     @Test
     fun `a change that leaves the route internal is not an interruption`() {
         val otherInternal = builtInSpeaker.copy(deviceId = 7)
 
-        assertNull(outputRouteInterruption(builtInSpeaker, otherInternal))
+        assertNull(actual = outputRouteInterruption(previous = builtInSpeaker, current = otherInternal))
     }
 
     @Test
     fun `an identical route reports nothing`() {
-        assertNull(outputRouteInterruption(builtInSpeaker, builtInSpeaker))
-        assertNull(outputRouteInterruption(airPods, airPods))
+        assertNull(actual = outputRouteInterruption(previous = builtInSpeaker, current = builtInSpeaker))
+        assertNull(actual = outputRouteInterruption(previous = airPods, current = airPods))
     }
 
     /**
@@ -141,12 +141,12 @@ class OutputRouteTest {
     @Test
     fun `unplugging and replugging produces a matched pair`() {
         assertEquals(
-            InterruptionEvent.Began(InterruptionCause.HeadphonesDisconnected),
-            outputRouteInterruption(headphoneJack, builtInSpeaker),
+            expected = InterruptionEvent.Began(cause = InterruptionCause.HeadphonesDisconnected),
+            actual = outputRouteInterruption(previous = headphoneJack, current = builtInSpeaker),
         )
         assertEquals(
-            InterruptionEvent.Ended(InterruptionCause.HeadphonesDisconnected),
-            outputRouteInterruption(builtInSpeaker, headphoneJack),
+            expected = InterruptionEvent.Ended(cause = InterruptionCause.HeadphonesDisconnected),
+            actual = outputRouteInterruption(previous = builtInSpeaker, current = headphoneJack),
         )
     }
 }

@@ -22,6 +22,6 @@ import kplayer.core.state.MediaSource
  *   audiobooks, [AudioSessionMode.Music] for music.
  */
 expect fun AudioPlayer(
-    interruptionConfig: StateFlow<InterruptionConfig> = MutableStateFlow(InterruptionConfig.MediaPlayerDefault),
+    interruptionConfig: StateFlow<InterruptionConfig> = MutableStateFlow(value = InterruptionConfig.MediaPlayerDefault),
     audioSessionMode: AudioSessionMode = AudioSessionMode.Music,
 ): MediaPlayer<MediaSource, AudioPlayerState>

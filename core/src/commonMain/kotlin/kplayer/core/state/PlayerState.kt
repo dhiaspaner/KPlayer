@@ -40,5 +40,6 @@ interface PlayerState<Self : PlayerState<Self>> : PlaybackState {
         volume: Float = this.volume,
         error: PlaybackError? = this.error,
         source: MediaSource? = this.source,
+        details: PlaybackDetails = this.details,
     ): Self
 }

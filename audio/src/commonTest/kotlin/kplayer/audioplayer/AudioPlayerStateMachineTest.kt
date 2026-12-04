@@ -18,287 +18,289 @@ import kotlin.test.assertNull
  */
 class AudioPlayerStateMachineTest {
 
-    private val source = MediaSource.Url("episode.mp3")
+    private val source = MediaSource.Url(value = "episode.mp3")
 
-    private fun playingMachine(durationMs: Long = 100_000L) =
-        PlaybackStateMachine(AudioPlayerState()).apply {
-            onEvent(PlaybackEvent.LoadRequested(source))
-            onEvent(PlaybackEvent.Ready(durationMs))
-            onEvent(PlaybackEvent.PlaybackStarted)
+    private fun playingMachine(
+        durationMs: Long = 100_000L,
+    ) =
+        PlaybackStateMachine(initialState = AudioPlayerState()).apply {
+            onEvent(event = PlaybackEvent.LoadRequested(source = source))
+            onEvent(event = PlaybackEvent.Ready(durationMs = durationMs))
+            onEvent(event = PlaybackEvent.PlaybackStarted)
         }
 
     @Test
-    fun `starts idle`() {
-        assertEquals(PlaybackStatus.Idle, PlaybackStateMachine(AudioPlayerState()).state.value.status)
+    fun startsIdle() {
+        assertEquals(expected = PlaybackStatus.Idle, actual = PlaybackStateMachine(initialState = AudioPlayerState()).state.value.status)
     }
 
     @Test
-    fun `load from idle enters buffering and records the source`() {
-        val machine = PlaybackStateMachine(AudioPlayerState())
+    fun loadFromIdleEntersBufferingAndRecordsTheSource() {
+        val machine = PlaybackStateMachine(initialState = AudioPlayerState())
 
-        machine.onEvent(PlaybackEvent.LoadRequested(source))
+        machine.onEvent(event = PlaybackEvent.LoadRequested(source = source))
 
         val state = machine.state.value
-        assertEquals(PlaybackStatus.Buffering, state.status)
-        assertEquals(source, state.source)
-        assertEquals(0L, state.positionMs)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = state.status)
+        assertEquals(expected = source, actual = state.source)
+        assertEquals(expected = 0L, actual = state.positionMs)
     }
 
     @Test
-    fun `ready after buffering enters ready and records duration`() {
-        val machine = PlaybackStateMachine(AudioPlayerState())
+    fun readyAfterBufferingEntersReadyAndRecordsDuration() {
+        val machine = PlaybackStateMachine(initialState = AudioPlayerState())
 
-        machine.onEvent(PlaybackEvent.LoadRequested(source))
-        machine.onEvent(PlaybackEvent.Ready(durationMs = 100_000))
+        machine.onEvent(event = PlaybackEvent.LoadRequested(source = source))
+        machine.onEvent(event = PlaybackEvent.Ready(durationMs = 100_000))
 
         val state = machine.state.value
         // Lands on Ready; the platform drives the subsequent play() call.
-        assertEquals(PlaybackStatus.Ready, state.status)
-        assertEquals(100_000L, state.durationMs)
+        assertEquals(expected = PlaybackStatus.Ready, actual = state.status)
+        assertEquals(expected = 100_000L, actual = state.durationMs)
     }
 
     @Test
-    fun `platform play after ready enters playing`() {
-        assertEquals(PlaybackStatus.Playing, playingMachine().state.value.status)
+    fun platformPlayAfterReadyEntersPlaying() {
+        assertEquals(expected = PlaybackStatus.Playing, actual = playingMachine().state.value.status)
     }
 
     @Test
-    fun `remote buffering ends without a second ready or playing notification`() {
+    fun remoteBufferingEndsWithoutASecondReadyOrPlayingNotification() {
         val machine = playingMachine()
-        machine.onEvent(PlaybackEvent.BufferingStarted)
-        assertEquals(PlaybackStatus.Buffering, machine.state.value.status)
-        machine.onEvent(PlaybackEvent.BufferingEnded)
-        assertEquals(PlaybackStatus.Playing, machine.state.value.status)
-        machine.onEvent(PlaybackEvent.PositionSynced(1250))
-        assertEquals(1250L, machine.state.value.positionMs)
-        machine.onEvent(PlaybackEvent.BufferingStarted)
-        machine.onEvent(PlaybackEvent.PlaybackPaused)
-        machine.onEvent(PlaybackEvent.BufferingEnded)
-        assertEquals(PlaybackStatus.Paused, machine.state.value.status)
-        machine.onEvent(PlaybackEvent.LoadRequested(source))
-        machine.onEvent(PlaybackEvent.BufferingEnded)
-        assertEquals(PlaybackStatus.Buffering, machine.state.value.status)
+        machine.onEvent(event = PlaybackEvent.BufferingStarted)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = machine.state.value.status)
+        machine.onEvent(event = PlaybackEvent.BufferingEnded)
+        assertEquals(expected = PlaybackStatus.Playing, actual = machine.state.value.status)
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 1250))
+        assertEquals(expected = 1250L, actual = machine.state.value.positionMs)
+        machine.onEvent(event = PlaybackEvent.BufferingStarted)
+        machine.onEvent(event = PlaybackEvent.PlaybackPaused)
+        machine.onEvent(event = PlaybackEvent.BufferingEnded)
+        assertEquals(expected = PlaybackStatus.Paused, actual = machine.state.value.status)
+        machine.onEvent(event = PlaybackEvent.LoadRequested(source = source))
+        machine.onEvent(event = PlaybackEvent.BufferingEnded)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = machine.state.value.status)
     }
 
     @Test
-    fun `pause while playing enters paused`() {
-        val machine = playingMachine()
-
-        machine.onEvent(PlaybackEvent.PlaybackPaused)
-
-        assertEquals(PlaybackStatus.Paused, machine.state.value.status)
-    }
-
-    @Test
-    fun `play while paused resumes playback`() {
+    fun pauseWhilePlayingEntersPaused() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.PlaybackPaused)
-        machine.onEvent(PlaybackEvent.PlaybackStarted)
+        machine.onEvent(event = PlaybackEvent.PlaybackPaused)
 
-        assertEquals(PlaybackStatus.Playing, machine.state.value.status)
+        assertEquals(expected = PlaybackStatus.Paused, actual = machine.state.value.status)
     }
 
     @Test
-    fun `stop resets position`() {
+    fun playWhilePausedResumesPlayback() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.PositionSynced(5_000))
-        machine.onEvent(PlaybackEvent.StopRequested)
+        machine.onEvent(event = PlaybackEvent.PlaybackPaused)
+        machine.onEvent(event = PlaybackEvent.PlaybackStarted)
+
+        assertEquals(expected = PlaybackStatus.Playing, actual = machine.state.value.status)
+    }
+
+    @Test
+    fun stopResetsPosition() {
+        val machine = playingMachine()
+
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 5_000))
+        machine.onEvent(event = PlaybackEvent.StopRequested)
 
         val state = machine.state.value
-        assertEquals(PlaybackStatus.Stopped, state.status)
-        assertEquals(0L, state.positionMs)
+        assertEquals(expected = PlaybackStatus.Stopped, actual = state.status)
+        assertEquals(expected = 0L, actual = state.positionMs)
     }
 
     @Test
-    fun `position applies while playing or paused but not while buffering a load`() {
-        val machine = PlaybackStateMachine(AudioPlayerState())
+    fun positionAppliesWhilePlayingOrPausedButNotWhileBufferingALoad() {
+        val machine = PlaybackStateMachine(initialState = AudioPlayerState())
 
-        machine.onEvent(PlaybackEvent.LoadRequested(source))
-        machine.onEvent(PlaybackEvent.PositionSynced(5_000))
-        assertEquals(0L, machine.state.value.positionMs)
+        machine.onEvent(event = PlaybackEvent.LoadRequested(source = source))
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 5_000))
+        assertEquals(expected = 0L, actual = machine.state.value.positionMs)
 
-        machine.onEvent(PlaybackEvent.Ready(100_000))
-        machine.onEvent(PlaybackEvent.PlaybackStarted)
-        machine.onEvent(PlaybackEvent.PositionSynced(5_000))
-        assertEquals(5_000L, machine.state.value.positionMs)
+        machine.onEvent(event = PlaybackEvent.Ready(durationMs = 100_000))
+        machine.onEvent(event = PlaybackEvent.PlaybackStarted)
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 5_000))
+        assertEquals(expected = 5_000L, actual = machine.state.value.positionMs)
 
         // Still applied while paused, so a seek made from a paused player shows up.
-        machine.onEvent(PlaybackEvent.PlaybackPaused)
-        machine.onEvent(PlaybackEvent.PositionSynced(7_000))
-        assertEquals(7_000L, machine.state.value.positionMs)
+        machine.onEvent(event = PlaybackEvent.PlaybackPaused)
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 7_000))
+        assertEquals(expected = 7_000L, actual = machine.state.value.positionMs)
     }
 
     @Test
-    fun `buffering mid-playback keeps the position`() {
+    fun bufferingMidPlaybackKeepsThePosition() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.PositionSynced(50_000))
-        machine.onEvent(PlaybackEvent.BufferingStarted)
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 50_000))
+        machine.onEvent(event = PlaybackEvent.BufferingStarted)
 
         val state = machine.state.value
-        assertEquals(PlaybackStatus.Buffering, state.status)
-        assertEquals(50_000L, state.positionMs)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = state.status)
+        assertEquals(expected = 50_000L, actual = state.positionMs)
     }
 
     @Test
-    fun `recovering from a mid-playback stall resumes at the same position`() {
+    fun recoveringFromAMidPlaybackStallResumesAtTheSamePosition() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.PositionSynced(50_000))
-        machine.onEvent(PlaybackEvent.BufferingStarted)
-        machine.onEvent(PlaybackEvent.Ready(100_000))
-        machine.onEvent(PlaybackEvent.PlaybackStarted)
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 50_000))
+        machine.onEvent(event = PlaybackEvent.BufferingStarted)
+        machine.onEvent(event = PlaybackEvent.Ready(durationMs = 100_000))
+        machine.onEvent(event = PlaybackEvent.PlaybackStarted)
 
         val state = machine.state.value
-        assertEquals(PlaybackStatus.Playing, state.status)
-        assertEquals(50_000L, state.positionMs)
+        assertEquals(expected = PlaybackStatus.Playing, actual = state.status)
+        assertEquals(expected = 50_000L, actual = state.positionMs)
     }
 
     @Test
-    fun `playback completed enters completed`() {
+    fun playbackCompletedEntersCompleted() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.PlaybackCompleted)
+        machine.onEvent(event = PlaybackEvent.PlaybackCompleted)
 
-        assertEquals(PlaybackStatus.Completed, machine.state.value.status)
+        assertEquals(expected = PlaybackStatus.Completed, actual = machine.state.value.status)
     }
 
     @Test
-    fun `completion arriving after a pause at end of media still enters completed`() {
+    fun completionArrivingAfterAPauseAtEndOfMediaStillEntersCompleted() {
         val machine = playingMachine()
 
         // Native players flip to "not playing" before signalling completion; the
         // pause must not strand us in Paused.
-        machine.onEvent(PlaybackEvent.PlaybackPaused)
-        machine.onEvent(PlaybackEvent.PlaybackCompleted)
+        machine.onEvent(event = PlaybackEvent.PlaybackPaused)
+        machine.onEvent(event = PlaybackEvent.PlaybackCompleted)
 
-        assertEquals(PlaybackStatus.Completed, machine.state.value.status)
+        assertEquals(expected = PlaybackStatus.Completed, actual = machine.state.value.status)
     }
 
     @Test
-    fun `completion snaps the position to the end of the media`() {
+    fun completionSnapsThePositionToTheEndOfTheMedia() {
         val machine = playingMachine(durationMs = 100_000)
 
         // Where a 500ms sync loop typically leaves it: just short of the end.
-        machine.onEvent(PlaybackEvent.PositionSynced(99_600))
-        machine.onEvent(PlaybackEvent.PlaybackCompleted)
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 99_600))
+        machine.onEvent(event = PlaybackEvent.PlaybackCompleted)
 
-        assertEquals(100_000L, machine.state.value.positionMs)
+        assertEquals(expected = 100_000L, actual = machine.state.value.positionMs)
     }
 
     @Test
-    fun `completion leaves a live stream position alone`() {
+    fun completionLeavesALiveStreamPositionAlone() {
         val machine = playingMachine(durationMs = 0)
 
-        machine.onEvent(PlaybackEvent.PositionSynced(99_600))
-        machine.onEvent(PlaybackEvent.PlaybackCompleted)
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 99_600))
+        machine.onEvent(event = PlaybackEvent.PlaybackCompleted)
 
         // No duration means no end to snap to.
-        assertEquals(99_600L, machine.state.value.positionMs)
+        assertEquals(expected = 99_600L, actual = machine.state.value.positionMs)
     }
 
     @Test
-    fun `seeking back from completed moves the position`() {
+    fun seekingBackFromCompletedMovesThePosition() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.PlaybackCompleted)
-        machine.onEvent(PlaybackEvent.PositionSynced(0))
+        machine.onEvent(event = PlaybackEvent.PlaybackCompleted)
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 0))
 
         // Dropping this is what left the seek bar pinned at the end after a restart.
-        assertEquals(0L, machine.state.value.positionMs)
-        assertEquals(PlaybackStatus.Completed, machine.state.value.status)
+        assertEquals(expected = 0L, actual = machine.state.value.positionMs)
+        assertEquals(expected = PlaybackStatus.Completed, actual = machine.state.value.status)
     }
 
     @Test
-    fun `playing again from completed re-enters playing`() {
+    fun playingAgainFromCompletedReEntersPlaying() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.PlaybackCompleted)
-        machine.onEvent(PlaybackEvent.PositionSynced(0))
-        machine.onEvent(PlaybackEvent.PlaybackStarted)
+        machine.onEvent(event = PlaybackEvent.PlaybackCompleted)
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 0))
+        machine.onEvent(event = PlaybackEvent.PlaybackStarted)
 
-        assertEquals(PlaybackStatus.Playing, machine.state.value.status)
+        assertEquals(expected = PlaybackStatus.Playing, actual = machine.state.value.status)
 
-        machine.onEvent(PlaybackEvent.PositionSynced(3_000))
-        assertEquals(3_000L, machine.state.value.positionMs)
+        machine.onEvent(event = PlaybackEvent.PositionSynced(positionMs = 3_000))
+        assertEquals(expected = 3_000L, actual = machine.state.value.positionMs)
     }
 
     @Test
-    fun `rebuffering a replay from completed enters buffering`() {
+    fun rebufferingAReplayFromCompletedEntersBuffering() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.PlaybackCompleted)
-        machine.onEvent(PlaybackEvent.BufferingStarted)
+        machine.onEvent(event = PlaybackEvent.PlaybackCompleted)
+        machine.onEvent(event = PlaybackEvent.BufferingStarted)
 
-        assertEquals(PlaybackStatus.Buffering, machine.state.value.status)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = machine.state.value.status)
     }
 
     @Test
-    fun `failure enters error and records the message`() {
-        val machine = PlaybackStateMachine(AudioPlayerState())
+    fun failureEntersErrorAndRecordsTheMessage() {
+        val machine = PlaybackStateMachine(initialState = AudioPlayerState())
 
-        machine.onEvent(PlaybackEvent.Failure("Network error"))
+        machine.onEvent(event = PlaybackEvent.Failure(message = "Network error"))
 
         val state = machine.state.value
-        assertEquals(PlaybackStatus.Error, state.status)
-        assertEquals("Network error", state.errorMessage)
+        assertEquals(expected = PlaybackStatus.Error, actual = state.status)
+        assertEquals(expected = "Network error", actual = state.errorMessage)
     }
 
     @Test
-    fun `failure is accepted from any state`() {
+    fun failureIsAcceptedFromAnyState() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.Failure("Decoder died"))
+        machine.onEvent(event = PlaybackEvent.Failure(message = "Decoder died"))
 
-        assertEquals(PlaybackStatus.Error, machine.state.value.status)
+        assertEquals(expected = PlaybackStatus.Error, actual = machine.state.value.status)
     }
 
     @Test
-    fun `loading again clears a previous error`() {
-        val machine = PlaybackStateMachine(AudioPlayerState())
+    fun loadingAgainClearsAPreviousError() {
+        val machine = PlaybackStateMachine(initialState = AudioPlayerState())
 
-        machine.onEvent(PlaybackEvent.Failure("Network error"))
-        machine.onEvent(PlaybackEvent.LoadRequested(MediaSource.Url("other.mp3")))
+        machine.onEvent(event = PlaybackEvent.Failure(message = "Network error"))
+        machine.onEvent(event = PlaybackEvent.LoadRequested(source = MediaSource.Url(value = "other.mp3")))
 
         val state = machine.state.value
-        assertEquals(PlaybackStatus.Buffering, state.status)
-        assertNull(state.errorMessage)
-        assertEquals(MediaSource.Url("other.mp3"), state.source)
+        assertEquals(expected = PlaybackStatus.Buffering, actual = state.status)
+        assertNull(actual = state.errorMessage)
+        assertEquals(expected = MediaSource.Url(value = "other.mp3"), actual = state.source)
     }
 
     @Test
-    fun `release enters released from any state`() {
+    fun releaseEntersReleasedFromAnyState() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.ReleaseRequested)
+        machine.onEvent(event = PlaybackEvent.ReleaseRequested)
 
-        assertEquals(PlaybackStatus.Released, machine.state.value.status)
+        assertEquals(expected = PlaybackStatus.Released, actual = machine.state.value.status)
     }
 
     @Test
-    fun `speed and volume are recorded without changing status`() {
+    fun speedAndVolumeAreRecordedWithoutChangingStatus() {
         val machine = playingMachine()
 
-        machine.onEvent(PlaybackEvent.SpeedChanged(1.5f))
-        machine.onEvent(PlaybackEvent.VolumeChanged(0.25f))
+        machine.onEvent(event = PlaybackEvent.SpeedChanged(speed = 1.5f))
+        machine.onEvent(event = PlaybackEvent.VolumeChanged(volume = 0.25f))
 
         val state = machine.state.value
-        assertEquals(PlaybackStatus.Playing, state.status)
-        assertEquals(1.5f, state.playbackSpeed)
-        assertEquals(0.25f, state.volume)
+        assertEquals(expected = PlaybackStatus.Playing, actual = state.status)
+        assertEquals(expected = 1.5f, actual = state.playbackSpeed)
+        assertEquals(expected = 0.25f, actual = state.volume)
     }
 
     @Test
-    fun `subtitle cues are absorbed rather than dispatched`() {
+    fun subtitleCuesAreAbsorbedRatherThanDispatched() {
         val machine = playingMachine()
 
         // Cannot happen without a surface, but the event type is shared with video
         // — it must not disturb the graph if something does emit it.
-        machine.onEvent(PlaybackEvent.SubtitleCueChanged("unexpected"))
+        machine.onEvent(event = PlaybackEvent.SubtitleCueChanged(text = "unexpected"))
 
-        assertEquals(PlaybackStatus.Playing, machine.state.value.status)
+        assertEquals(expected = PlaybackStatus.Playing, actual = machine.state.value.status)
     }
 
     // ── Synchrony ─────────────────────────────────────────────────────────────
@@ -309,20 +311,20 @@ class AudioPlayerStateMachineTest {
      * defer a transition or leave `state.value` stale behind one.
      */
     @Test
-    fun `every event applies before onEvent returns`() {
-        val machine = PlaybackStateMachine(AudioPlayerState())
+    fun everyEventAppliesBeforeOnEventReturns() {
+        val machine = PlaybackStateMachine(initialState = AudioPlayerState())
 
-        machine.onEvent(PlaybackEvent.LoadRequested(source))
-        assertEquals(PlaybackStatus.Buffering, machine.state.value.status)
+        machine.onEvent(event = PlaybackEvent.LoadRequested(source = source))
+        assertEquals(expected = PlaybackStatus.Buffering, actual = machine.state.value.status)
 
-        machine.onEvent(PlaybackEvent.Ready(100_000))
-        assertEquals(PlaybackStatus.Ready, machine.state.value.status)
+        machine.onEvent(event = PlaybackEvent.Ready(durationMs = 100_000))
+        assertEquals(expected = PlaybackStatus.Ready, actual = machine.state.value.status)
 
-        machine.onEvent(PlaybackEvent.PlaybackStarted)
-        assertEquals(PlaybackStatus.Playing, machine.state.value.status)
+        machine.onEvent(event = PlaybackEvent.PlaybackStarted)
+        assertEquals(expected = PlaybackStatus.Playing, actual = machine.state.value.status)
 
-        machine.onEvent(PlaybackEvent.PlaybackCompleted)
-        assertEquals(PlaybackStatus.Completed, machine.state.value.status)
+        machine.onEvent(event = PlaybackEvent.PlaybackCompleted)
+        assertEquals(expected = PlaybackStatus.Completed, actual = machine.state.value.status)
     }
 
 }

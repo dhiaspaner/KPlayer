@@ -23,22 +23,28 @@ import designsystem.components.*
 import designsystem.gallery.StudioGallery
 import designsystem.theme.StudioTheme
 
-internal enum class StudioView(val label: String) {
-    App("App screens"), Gallery("Design system")
+internal enum class StudioView(
+    val label: String,
+) {
+    App(label = "App screens"), Gallery(label = "Design system")
 }
 
 @Composable
-internal fun StudioViews(initial: StudioView, fullscreen: Boolean, appScreens: @Composable () -> Unit) {
-    var view by rememberSaveable { mutableStateOf(initial) }
+internal fun StudioViews(
+    initial: StudioView,
+    fullscreen: Boolean,
+    appScreens: @Composable () -> Unit,
+) {
+    var view by rememberSaveable { mutableStateOf(value = initial) }
     val state = rememberSaveableStateHolder()
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize()) {
         if (!fullscreen) {
-            Row(Modifier.fillMaxWidth().background(StudioTheme.colors.surface).padding(horizontal = StudioTheme.spacing.sm)) {
-                ViewMenu(view) { view = it }
+            Row(modifier = Modifier.fillMaxWidth().background(color = StudioTheme.colors.surface).padding(horizontal = StudioTheme.spacing.sm)) {
+                ViewMenu(view = view) { view = it }
             }
             StudioDivider()
         }
-        state.SaveableStateProvider(view.name) {
+        state.SaveableStateProvider(key = view.name) {
             when (view) {
                 StudioView.App -> appScreens()
                 StudioView.Gallery -> StudioGallery()
@@ -48,41 +54,44 @@ internal fun StudioViews(initial: StudioView, fullscreen: Boolean, appScreens: @
 }
 
 @Composable
-private fun ViewMenu(view: StudioView, choose: (StudioView) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    var height by remember { mutableIntStateOf(0) }
+private fun ViewMenu(
+    view: StudioView,
+    choose: (StudioView) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(value = false) }
+    var height by remember { mutableIntStateOf(value = 0) }
     Box {
-        StudioButton({ expanded = true }, Modifier.onSizeChanged { height = it.height }.semantics {
+        StudioButton(onClick = { expanded = true }, modifier = Modifier.onSizeChanged { height = it.height }.semantics {
             contentDescription = "Choose Studio view"
             stateDescription = view.label
         }, style = StudioButtonDefaults.ghostStyle()) {
-            StudioText(view.label, style = StudioTextDefaults.labelStyle())
+            StudioText(text = view.label, style = StudioTextDefaults.labelStyle())
             val ink = StudioTextDefaults.labelStyle().color
             val stroke = StudioTheme.borders.focus
-            Canvas(Modifier.size(StudioTheme.spacing.sm)) {
-                val middle = Offset(size.width / 2, size.height * .7f)
-                drawLine(ink, Offset(0f, size.height * .25f), middle, stroke.toPx())
-                drawLine(ink, middle, Offset(size.width, size.height * .25f), stroke.toPx())
+            Canvas(modifier = Modifier.size(size = StudioTheme.spacing.sm)) {
+                val middle = Offset(x = size.width / 2, y = size.height * .7f)
+                drawLine(color = ink, start = Offset(x = 0f, y = size.height * .25f), end = middle, strokeWidth = stroke.toPx())
+                drawLine(color = ink, start = middle, end = Offset(x = size.width, y = size.height * .25f), strokeWidth = stroke.toPx())
             }
         }
-        if (expanded) Popup(Alignment.TopStart, IntOffset(0, height), onDismissRequest = { expanded = false },
+        if (expanded) Popup(alignment = Alignment.TopStart, offset = IntOffset(x = 0, y = height), onDismissRequest = { expanded = false },
             properties = PopupProperties(focusable = true)) {
             val focus = remember { FocusRequester() }
             StudioSurface(style = StudioSurfaceDefaults.elevatedStyle()) {
-                Column(Modifier.width(IntrinsicSize.Max).selectableGroup().padding(StudioTheme.spacing.xs)) {
+                Column(modifier = Modifier.width(intrinsicSize = IntrinsicSize.Max).selectableGroup().padding(all = StudioTheme.spacing.xs)) {
                     StudioView.entries.forEach { item ->
                         val selected = item == view
-                        StudioButton({
+                        StudioButton(onClick = {
                             expanded = false
                             choose(item)
-                        }, Modifier.fillMaxWidth().then(if (selected) Modifier.focusRequester(focus) else Modifier),
+                        }, modifier = Modifier.fillMaxWidth().then(other = if (selected) Modifier.focusRequester(focusRequester = focus) else Modifier),
                             selected = selected, style = StudioButtonDefaults.ghostStyle()) {
-                            StudioText(item.label, style = StudioTextDefaults.labelStyle())
+                            StudioText(text = item.label, style = StudioTextDefaults.labelStyle())
                         }
                     }
                 }
             }
-            LaunchedEffect(Unit) { focus.requestFocus() }
+            LaunchedEffect(key1 = Unit) { focus.requestFocus() }
         }
     }
 }

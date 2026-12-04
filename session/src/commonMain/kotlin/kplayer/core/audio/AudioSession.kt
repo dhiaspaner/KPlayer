@@ -17,7 +17,9 @@ interface AudioSession {
      * @param config describes the content type/behavior for this session.
      * Returns true if ownership was granted and playback may proceed.
      */
-    fun acquire(config: AudioSessionConfig): Boolean
+    fun acquire(
+        config: AudioSessionConfig,
+    ): Boolean
 
     /**
      * Re-acquire ownership after an interruption, reusing the last [acquire]
@@ -25,6 +27,11 @@ interface AudioSession {
      * (another app holds ownership) — the caller should stay paused.
      */
     fun reacquire(): Boolean
+
+    /** A manual play may make a fresh request when the previous grant has ended. */
+    val allowsManualReacquisition: Boolean get() = false
+
+    fun dispose() {}
 
     fun release()
 }

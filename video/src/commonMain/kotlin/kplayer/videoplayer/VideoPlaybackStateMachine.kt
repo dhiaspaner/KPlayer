@@ -35,7 +35,7 @@ internal val VideoOnLoad: (VideoPlayerState) -> VideoPlayerState =
 /** `PlaybackStateMachine` wired for video. */
 internal fun VideoPlayerStateMachine(
     initialState: VideoPlayerState = VideoPlayerState(),
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+    scope: CoroutineScope = CoroutineScope(context = SupervisorJob() + Dispatchers.Unconfined),
 ) = PlaybackStateMachine(
     initialState = initialState,
     reduceCustom = VideoCueReducer,

@@ -12,7 +12,9 @@ import kplayer.core.event.PlaybackEvent
 sealed interface InterruptionEvent : PlaybackEvent {
 
     /** The interruption started (e.g. phone call began, app backgrounded). */
-    data class Began(val cause: InterruptionCause) : InterruptionEvent
+    data class Began(
+        val cause: InterruptionCause,
+    ) : InterruptionEvent
 
     /**
      * The interruption ended (e.g. call finished, app foregrounded, headphones

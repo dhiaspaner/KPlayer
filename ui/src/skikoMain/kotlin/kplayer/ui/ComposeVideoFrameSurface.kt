@@ -59,22 +59,22 @@ internal fun ComposeVideoFrameSurface(
     // Decoding is off by default because it is expensive, so the surface that
     // wants pixels is the thing that turns it on — and turns it off again on
     // dispose, so switching back to DIRECT or leaving the screen stops the copy.
-    DisposableEffect(frameSource) {
-        frameSource.setFrameOutputEnabled(true)
+    DisposableEffect(key1 = frameSource) {
+        frameSource.setFrameOutputEnabled(enabled = true)
         // Published so a diagnostics panel can tell "nobody asked for frames" from
         // "frames were asked for and none came" — see VideoFrameDiagnostics. The
         // log line is the same fact for a run with no panel on screen: a black
         // surface with no "output enabled" line above it never asked for pixels.
-        VideoFrameRenderReports.update(frameSource) { it.copy(outputEnabled = true) }
-        logFrames("output enabled by the drawn surface")
+        VideoFrameRenderReports.update(source = frameSource) { it.copy(outputEnabled = true) }
+        logFrames(message = "output enabled by the drawn surface")
         onDispose {
-            frameSource.setFrameOutputEnabled(false)
-            VideoFrameRenderReports.forget(frameSource)
-            logFrames("output disabled — surface left the composition")
+            frameSource.setFrameOutputEnabled(enabled = false)
+            VideoFrameRenderReports.forget(source = frameSource)
+            logFrames(message = "output disabled — surface left the composition")
         }
     }
 
-    var bitmap by remember(frameSource) { mutableStateOf<ImageBitmap?>(null) }
+    var bitmap by remember(key1 = frameSource) { mutableStateOf<ImageBitmap?>(value = null) }
 
     // withFrameNanos, not a fixed delay: this ties the read to Compose's own
     // frame clock, so the surface samples exactly once per display refresh and
@@ -84,7 +84,7 @@ internal fun ComposeVideoFrameSurface(
     // The raster is built here rather than in the draw lambda so the conversion
     // happens once per *frame* rather than once per draw, and never while the
     // canvas is mid-paint.
-    LaunchedEffect(frameSource) {
+    LaunchedEffect(key1 = frameSource) {
         var lastSequence = -1L
         while (true) {
             withFrameNanos { }
@@ -94,7 +94,7 @@ internal fun ComposeVideoFrameSurface(
             // Keeps the previous frame on a conversion failure rather than
             // blanking — one bad frame should not clear the screen.
             val converted = next.toImageBitmap { failure ->
-                VideoFrameRenderReports.update(frameSource) { report ->
+                VideoFrameRenderReports.update(source = frameSource) { report ->
                     // First one wins: at 60fps a repeating failure would rewrite
                     // this sixty times a second and say nothing the first did not.
                     // Logged on that same edge, so the console gets one line per
@@ -103,29 +103,29 @@ internal fun ComposeVideoFrameSurface(
                     if (report.failure != null) {
                         report
                     } else {
-                        logFrames("could not convert a frame to a bitmap: $failure")
+                        logFrames(message = "could not convert a frame to a bitmap: $failure")
                         report.copy(failure = failure.toString())
                     }
                 }
             } ?: continue
             bitmap = converted
-            VideoFrameRenderReports.update(frameSource) { report ->
+            VideoFrameRenderReports.update(source = frameSource) { report ->
                 // The first frame is the line that says the whole path works, and
                 // its geometry is what a stride bug shows up in. After that,
                 // nothing: a per-frame log at 60fps is not a log.
                 if (report.drawnFrames == 0L) {
-                    logFrames("first frame drawn: ${next.width}x${next.height}, stride ${next.rowBytes}")
+                    logFrames(message = "first frame drawn: ${next.width}x${next.height}, stride ${next.rowBytes}")
                 }
                 report.copy(drawnFrames = report.drawnFrames + 1)
             }
         }
     }
 
-    Canvas(modifier.background(config.backgroundColor)) {
+    Canvas(modifier = modifier.background(color = config.backgroundColor)) {
         // Read inside the draw lambda: this is the whole point of using a Canvas,
         // and moving it outside would put every frame back through composition.
         val image = bitmap ?: return@Canvas
-        drawVideoFrame(image, config.scalingMode)
+        drawVideoFrame(image = image, scalingMode = config.scalingMode)
     }
 }
 
@@ -136,7 +136,10 @@ internal fun ComposeVideoFrameSurface(
  * covered, so the overflowing axis would otherwise paint outside the player and
  * over whatever sits next to it.
  */
-private fun DrawScope.drawVideoFrame(image: ImageBitmap, scalingMode: VideoScalingMode) {
+private fun DrawScope.drawVideoFrame(
+    image: ImageBitmap,
+    scalingMode: VideoScalingMode,
+) {
     val imageWidth = image.width.toFloat()
     val imageHeight = image.height.toFloat()
     if (imageWidth <= 0f || imageHeight <= 0f) return
@@ -147,11 +150,11 @@ private fun DrawScope.drawVideoFrame(image: ImageBitmap, scalingMode: VideoScali
 
     val (targetWidth, targetHeight) = when (scalingMode) {
         // Letterbox: the smaller ratio leaves bars on one axis.
-        VideoScalingMode.FIT -> min(widthRatio, heightRatio).let {
+        VideoScalingMode.FIT -> min(a = widthRatio, b = heightRatio).let {
             imageWidth * it to imageHeight * it
         }
         // Fill and overflow: the larger ratio covers both axes.
-        VideoScalingMode.CROP -> max(widthRatio, heightRatio).let {
+        VideoScalingMode.CROP -> max(a = widthRatio, b = heightRatio).let {
             imageWidth * it to imageHeight * it
         }
         // Stretch: ignore the aspect ratio entirely.
@@ -164,8 +167,8 @@ private fun DrawScope.drawVideoFrame(image: ImageBitmap, scalingMode: VideoScali
     clipRect {
         drawImage(
             image = image,
-            dstOffset = IntOffset(left, top),
-            dstSize = IntSize(targetWidth.roundToInt(), targetHeight.roundToInt()),
+            dstOffset = IntOffset(x = left, y = top),
+            dstSize = IntSize(width = targetWidth.roundToInt(), height = targetHeight.roundToInt()),
         )
     }
 }
@@ -187,18 +190,20 @@ private fun DrawScope.drawVideoFrame(image: ImageBitmap, scalingMode: VideoScali
  *   whole path — the surface, which logs the first one and publishes it — has
  *   anything to say about it. Callers that just want a bitmap get `null`.
  */
-internal fun VideoFrame.toImageBitmap(onFailure: (Throwable) -> Unit = {}): ImageBitmap? =
-    runCatching {
-        Image.makeRaster(
-            imageInfo = ImageInfo(
-                width = width,
-                height = height,
-                colorType = ColorType.BGRA_8888,
-                alphaType = ColorAlphaType.OPAQUE,
-            ),
-            bytes = pixels,
-            rowBytes = rowBytes,
-        ).toComposeImageBitmap()
-        // A frame torn by a geometry change mid-publish would throw here rather
-        // than draw garbage; dropping it costs one frame and self-corrects.
-    }.onFailure(onFailure).getOrNull()
+internal fun VideoFrame.toImageBitmap(
+    onFailure: (Throwable) -> Unit = {},
+): ImageBitmap? =
+    readPixels { bytes ->
+        runCatching {
+            Image.makeRaster(
+                imageInfo = ImageInfo(
+                    width = width,
+                    height = height,
+                    colorType = ColorType.BGRA_8888,
+                    alphaType = ColorAlphaType.OPAQUE,
+                ),
+                bytes = bytes,
+                rowBytes = rowBytes,
+            ).toComposeImageBitmap()
+        }.onFailure(action = onFailure).getOrNull()
+    }

@@ -39,17 +39,21 @@ import kplayer.ui.model.SeekInteraction
 @Stable
 class SeekInteractionState {
 
-    private var interaction by mutableStateOf(SeekInteraction.Idle)
+    private var interaction by mutableStateOf(value = SeekInteraction.Idle)
 
     /** True while the finger is down. Auto-hide is suppressed on this. */
     val isScrubbing: Boolean get() = interaction.isScrubbing
 
     /** The drag target, then the pending target, then the engine's own position. */
-    internal fun displayPosition(enginePositionMs: Long): Long =
-        interaction.displayPosition(enginePositionMs)
+    internal fun displayPosition(
+        enginePositionMs: Long,
+    ): Long =
+        interaction.displayPosition(enginePositionMs = enginePositionMs)
 
-    internal fun onDrag(positionMs: Long) {
-        interaction = interaction.onDrag(positionMs)
+    internal fun onDrag(
+        positionMs: Long,
+    ) {
+        interaction = interaction.onDrag(positionMs = positionMs)
     }
 
     /** Commits the drag; returns the position to seek to, or null if none. */
@@ -60,8 +64,10 @@ class SeekInteractionState {
     }
 
     /** True once the engine has landed close enough to the pending seek target. */
-    internal fun hasCaughtUp(enginePositionMs: Long): Boolean =
-        interaction.hasCaughtUp(enginePositionMs)
+    internal fun hasCaughtUp(
+        enginePositionMs: Long,
+    ): Boolean =
+        interaction.hasCaughtUp(enginePositionMs = enginePositionMs)
 
     /** Non-null between issuing a seek and the engine reporting it landed. */
     internal val pendingSeekMs: Long? get() = interaction.pendingSeekMs

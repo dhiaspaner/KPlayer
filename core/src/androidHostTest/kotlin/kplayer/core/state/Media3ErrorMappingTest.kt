@@ -24,34 +24,34 @@ class Media3ErrorMappingTest {
     fun `a bad http status is a source failure, not a network one`() {
         val error = media3(errorCode = 2004, message = "403", httpStatusCode = 403)
 
-        assertIs<PlaybackError.Source>(error)
-        assertEquals(403, error.httpStatusCode)
+        assertIs<PlaybackError.Source>(value = error)
+        assertEquals(expected = 403, actual = error.httpStatusCode)
     }
 
     @Test
     fun `a dropped connection is a network failure and keeps its status`() {
         val error = media3(errorCode = 2001, message = "unreachable")
 
-        assertIs<PlaybackError.Network>(error)
-        assertEquals(null, error.httpStatusCode)
+        assertIs<PlaybackError.Network>(value = error)
+        assertEquals(expected = null, actual = error.httpStatusCode)
     }
 
     @Test
     fun `a decoder failure carries the codec that could not be handled`() {
         val error = media3(errorCode = 4001, mimeType = "video/av01")
 
-        assertIs<PlaybackError.Decoder>(error)
-        assertEquals("video/av01", error.mimeType)
+        assertIs<PlaybackError.Decoder>(value = error)
+        assertEquals(expected = "video/av01", actual = error.mimeType)
     }
 
     @Test
     fun `a malformed manifest is a source failure`() {
-        assertIs<PlaybackError.Source>(media3(errorCode = 3001))
+        assertIs<PlaybackError.Source>(value = media3(errorCode = 3001))
     }
 
     @Test
     fun `an unrecognised media3 code stays unknown`() {
-        assertIs<PlaybackError.Unknown>(media3(errorCode = 1000))
+        assertIs<PlaybackError.Unknown>(value = media3(errorCode = 1000))
     }
 
     /**
@@ -61,7 +61,7 @@ class Media3ErrorMappingTest {
     @Test
     fun `a synchronous throw still classifies through the JDK table`() {
         assertIs<PlaybackError.Network>(
-            NativeError(UnknownHostException("nope")).toPlaybackError()
+            value = NativeError(cause = UnknownHostException("nope")).toPlaybackError()
         )
     }
 

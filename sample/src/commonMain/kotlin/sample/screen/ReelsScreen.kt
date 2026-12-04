@@ -60,12 +60,14 @@ private const val CLIP_URL =
  * does not offer yet.
  */
 @Composable
-fun ReelsScreen(modifier: Modifier = Modifier) {
+fun ReelsScreen(
+    modifier: Modifier = Modifier,
+) {
     val reels = remember {
         listOf(
-            Reel(CLIP_URL, "@kplayer", "Same engine, completely different chrome."),
-            Reel(CLIP_URL, "@compose", "The rail on the right is the template's `actions` slot."),
-            Reel(CLIP_URL, "@kmp", "Only the settled page owns a player."),
+            Reel(url = CLIP_URL, author = "@kplayer", caption = "Same engine, completely different chrome."),
+            Reel(url = CLIP_URL, author = "@compose", caption = "The rail on the right is the template's `actions` slot."),
+            Reel(url = CLIP_URL, author = "@kmp", caption = "Only the settled page owns a player."),
         )
     }
 
@@ -73,32 +75,34 @@ fun ReelsScreen(modifier: Modifier = Modifier) {
 
     VerticalPager(
         state = pagerState,
-        modifier = modifier.fillMaxSize().background(Color.Black),
+        modifier = modifier.fillMaxSize().background(color = Color.Black),
     ) { page ->
         val reel = reels[page]
         // settledPage, not currentPage: during a drag both pages are on screen,
         // and swapping the engine mid-gesture would tear down a player the user
         // can still see.
         if (page == pagerState.settledPage) {
-            ReelPage(reel)
+            ReelPage(reel = reel)
         } else {
-            ReelPlaceholder(reel)
+            ReelPlaceholder(reel = reel)
         }
     }
 }
 
 /** The page that currently owns an engine. */
 @Composable
-private fun ReelPage(reel: Reel) {
+private fun ReelPage(
+    reel: Reel,
+) {
     val player = rememberVideoPlayer(audioSessionMode = AudioSessionMode.Movie)
 
     // Keyed on the URL rather than Unit: were the same page ever to change its
     // clip, this reloads instead of silently keeping the old one.
-    LaunchedEffect(player, reel.url) {
-        player.onAction(PlaybackAction.Load(MediaSource.Url(reel.url)))
+    LaunchedEffect(key1 = player, key2 = reel.url) {
+        player.onAction(action = PlaybackAction.Load(source = MediaSource.Url(value = reel.url)))
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
         FlexibleVideoPlayer(
             player = player,
             modifier = Modifier.fillMaxSize(),
@@ -120,7 +124,7 @@ private fun ReelPage(reel: Reel) {
         ReelCaption(
             reel = reel,
             modifier = Modifier
-                .align(Alignment.BottomStart)
+                .align(alignment = Alignment.BottomStart)
                 // Above the template's own elapsed-time label and hairline
                 // seek bar, which sit at the very bottom.
                 .padding(start = 16.dp, end = 88.dp, bottom = 44.dp),
@@ -134,24 +138,29 @@ private fun ReelPage(reel: Reel) {
  * Kept visually similar to a loading reel so paging does not flash black.
  */
 @Composable
-private fun ReelPlaceholder(reel: Reel) {
+private fun ReelPlaceholder(
+    reel: Reel,
+) {
     Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF121218)),
+        modifier = Modifier.fillMaxSize().background(color = Color(color = 0xFF121218)),
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(color = Color.White.copy(alpha = 0.4f))
         ReelCaption(
             reel = reel,
             modifier = Modifier
-                .align(Alignment.BottomStart)
+                .align(alignment = Alignment.BottomStart)
                 .padding(start = 16.dp, end = 88.dp, bottom = 44.dp),
         )
     }
 }
 
 @Composable
-private fun ReelCaption(reel: Reel, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun ReelCaption(
+    reel: Reel,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(space = 4.dp)) {
         Text(
             text = reel.author,
             color = Color.White,
@@ -181,16 +190,19 @@ private fun ReelActionRail() {
 }
 
 @Composable
-private fun ReelActionButton(glyph: String, label: String) {
+private fun ReelActionButton(
+    glyph: String,
+    label: String,
+) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier.width(44.dp),
+        verticalArrangement = Arrangement.spacedBy(space = 2.dp),
+        modifier = Modifier.width(width = 44.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .background(Color.Black.copy(alpha = 0.28f), CircleShape),
+                .size(size = 44.dp)
+                .background(color = Color.Black.copy(alpha = 0.28f), shape = CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Text(text = glyph, color = Color.White, fontSize = 18.sp)

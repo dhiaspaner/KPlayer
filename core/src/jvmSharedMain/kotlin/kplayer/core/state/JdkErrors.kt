@@ -31,14 +31,14 @@ import javax.net.ssl.SSLException
  */
 internal fun Throwable.jdkPlaybackError(): PlaybackError = when (this) {
     // Cancellation, in its two JDK spellings. Neither is a fault.
-    is InterruptedException, is ClosedByInterruptException -> PlaybackError.Aborted(message, this)
+    is InterruptedException, is ClosedByInterruptException -> PlaybackError.Aborted(message = message, cause = this)
 
     // A timeout is an InterruptedIOException too, so it has to be caught first.
-    is SocketTimeoutException -> PlaybackError.Network(this, message)
-    is InterruptedIOException -> PlaybackError.Aborted(message, this)
+    is SocketTimeoutException -> PlaybackError.Network(cause = this, message = message)
+    is InterruptedIOException -> PlaybackError.Aborted(message = message, cause = this)
 
     // The file or URL is wrong; waiting does not help.
-    is FileNotFoundException -> PlaybackError.Source(message, this)
+    is FileNotFoundException -> PlaybackError.Source(message = message, cause = this)
 
     is UnknownHostException,
     is ConnectException,
@@ -47,15 +47,15 @@ internal fun Throwable.jdkPlaybackError(): PlaybackError = when (this) {
     is SocketException,
     is SSLException,
     is HttpRetryException,
-    -> PlaybackError.Network(this, message)
+    -> PlaybackError.Network(cause = this, message = message)
 
     // Everything else from java.io is transport as far as we can tell.
-    is IOException -> PlaybackError.Network(this, message)
+    is IOException -> PlaybackError.Network(cause = this, message = message)
 
     // The native library is not installed, or is the wrong architecture. Nothing
     // about the media is wrong, and no retry will conjure the library.
     is UnsatisfiedLinkError, is NoClassDefFoundError ->
-        PlaybackError.Unknown("Playback backend unavailable: $message", this)
+        PlaybackError.Unknown(message = "Playback backend unavailable: $message", cause = this)
 
-    else -> PlaybackError.Unknown(message, this)
+    else -> PlaybackError.Unknown(message = message, cause = this)
 }

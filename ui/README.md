@@ -159,9 +159,9 @@ Plain, `null`-free data describing the *native surface*, normally decided once p
 | `backgroundColor` | `Black` | letterbox bars and the idle/buffering area |
 | `keepScreenOn` | `true` | only while playing — a paused player has no claim on the battery |
 | `showNativeSubtitles` | `true` | see below |
-| `showNativeControls` | `false` | hands the whole transport to Media3 / AVKit |
+| `showNativeControls` | `false` | requests SDK transport on the surface |
 | `renderMode` | `VideoRenderMode.Default` (`DIRECT`) | **Initial value only** — hoisted into the holder like `scalingMode`, so `setRenderMode` sticks. `SurfaceView` vs `TextureView` on Android; view controller vs drawn frames on iOS; not a choice on desktop |
-| `allowsPip` | `true` | **iOS only** — Android PiP is an Activity concern |
+| `allowsPip` | `false` | Deprecated. The managed AVKit surface disables direct PiP transport |
 
 ### `renderMode`
 
@@ -178,10 +178,7 @@ like a Compose problem and is not.
 
 ### `showNativeControls`
 
-`true` replaces the Compose overlay entirely: neither `controlsOverlay` nor the tap layer renders,
-and `controlsVisible` stops driving anything. Two stacked control sets would fight for the same
-taps, so it is an either/or. Useful for getting the platform's stock look — including iOS's
-AirPlay, PiP and subtitle-track buttons — for free.
+Built-in surfaces send transport through the public player so Compose and external commands use the same session policy. An app-supplied surface owns its controls. [Playback contract](../docs/playback-architecture.md)
 
 ### Subtitles
 
@@ -375,18 +372,16 @@ control overlay over plain black. `PlayerControlsPreviews.kt` has worked example
 ## Platform notes
 
 - **Android** builds the view hierarchy by hand (`AspectRatioFrameLayout` + `SurfaceView`/
-  `TextureView` + `SubtitleView` + optional `PlayerControlView`) rather than using Media3's
+  `TextureView` + `SubtitleView`) rather than using Media3's
   `PlayerView`, whose `surface_type` is XML-only and therefore can never switch render modes at
-  runtime. It also pauses on `ON_PAUSE` — routed as a `PlaybackAction`, so the state machine and
-  interruption engine observe it — and **detaches without releasing** on dispose.
+  runtime. The surface detaches when disposed. The managed session owns lifecycle interruption policy.
 - **iOS** hosts an `AVPlayerViewController` with its own controls switched off.
 - **Web** composes the engine's `<video>` element into the Compose scene with `WebElementView`,
   Compose Multiplatform's (experimental) HTML interop. Interop gives layout, position and clipping
   but no compositing: elements land *above* the canvas with nothing drawn to make room for them, so
   the surface builds the hole itself — a negative z-index puts the element behind the canvas and a
   `BlendMode.Clear` rect erases the canvas across the player's bounds. Overlays, the tap layer and
-  scrolling then behave as they do everywhere else. `showNativeControls` inverts it and leaves the
-  element on top so the browser's transport stays clickable. `renderMode` and `allowsPip` are
+  scrolling then behave as they do everywhere else. `renderMode` and `allowsPip` are
   no-ops.
 - **`keepScreenOn` is Compose's, not this module's** (`KeepScreenOn.kt`). Every surface applies
   `modifier.then(keepScreenOnModifier(player, config))`, and all that helper adds is the gate —

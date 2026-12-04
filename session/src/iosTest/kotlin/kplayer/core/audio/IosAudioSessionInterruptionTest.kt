@@ -37,14 +37,19 @@ class IosAudioSessionInterruptionTest {
      * to let the main run loop drain first — a Kotlin/Native test blocks the very
      * thread those blocks are queued on.
      */
-    private fun pumpMainQueue(seconds: Double = 0.25) {
-        NSRunLoop.mainRunLoop.runUntilDate(NSDate.dateWithTimeIntervalSinceNow(seconds))
+    private fun pumpMainQueue(
+        seconds: Double = 0.25,
+    ) {
+        NSRunLoop.mainRunLoop.runUntilDate(limitDate = NSDate.dateWithTimeIntervalSinceNow(secs = seconds))
     }
 
-    private fun postInterruption(type: ULong, options: ULong? = null) {
+    private fun postInterruption(
+        type: ULong,
+        options: ULong? = null,
+    ) {
         val userInfo = buildMap<Any?, Any?> {
-            put(AVAudioSessionInterruptionTypeKey, type.toLong())
-            options?.let { put(AVAudioSessionInterruptionOptionKey, it.toLong()) }
+            put(key = AVAudioSessionInterruptionTypeKey, value = type.toLong())
+            options?.let { put(key = AVAudioSessionInterruptionOptionKey, value = it.toLong()) }
         }
         NSNotificationCenter.defaultCenter.postNotificationName(
             aName = AVAudioSessionInterruptionNotification,
@@ -63,12 +68,14 @@ class IosAudioSessionInterruptionTest {
         )
     }
 
-    private fun withSession(body: (IosAudioSession, List<AudioInterruption>) -> Unit) {
+    private fun withSession(
+        body: (IosAudioSession, List<AudioInterruption>) -> Unit,
+    ) {
         val session = IosAudioSession()
         val received = mutableListOf<AudioInterruption>()
         // Unconfined so the collector is subscribed before the first post; a
         // SharedFlow with no subscriber drops what it is given.
-        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val scope = CoroutineScope(context = Dispatchers.Unconfined)
         scope.launch { session.interruptions.collect { received += it } }
         try {
             body(session, received)
@@ -90,23 +97,31 @@ class IosAudioSessionInterruptionTest {
         postAppDidBecomeActive()
         pumpMainQueue()
 
-        assertTrue(received.isEmpty(), "expected no interruption event, got $received")
+        assertTrue(actual = received.isEmpty(), message = "expected no interruption event, got $received")
+    }
+
+    @Test
+    fun foregroundDuringInterruptedPlaybackCannotEndAnActiveCall() = withSession { _, received ->
+        postInterruption(type = AVAudioSessionInterruptionTypeBegan)
+        postAppDidBecomeActive()
+        pumpMainQueue()
+        assertEquals(expected = listOf(element = AudioInterruption.Began), actual = received)
     }
 
     @Test
     fun `foregrounding repeatedly still produces nothing`() = withSession { _, received ->
-        repeat(3) { postAppDidBecomeActive() }
+        repeat(times = 3) { postAppDidBecomeActive() }
         pumpMainQueue()
 
-        assertTrue(received.isEmpty(), "expected no interruption event, got $received")
+        assertTrue(actual = received.isEmpty(), message = "expected no interruption event, got $received")
     }
 
     @Test
     fun `an interruption began is reported`() = withSession { _, received ->
-        postInterruption(AVAudioSessionInterruptionTypeBegan)
+        postInterruption(type = AVAudioSessionInterruptionTypeBegan)
         pumpMainQueue()
 
-        assertEquals(listOf(AudioInterruption.Began), received)
+        assertEquals(expected = listOf(element = AudioInterruption.Began), actual = received)
     }
 
     /**
@@ -122,36 +137,36 @@ class IosAudioSessionInterruptionTest {
      */
     @Test
     fun `an interruption ended is reported even when reactivation fails`() = withSession { _, received ->
-        postInterruption(AVAudioSessionInterruptionTypeBegan)
+        postInterruption(type = AVAudioSessionInterruptionTypeBegan)
         pumpMainQueue()
 
         postInterruption(
-            AVAudioSessionInterruptionTypeEnded,
+            type = AVAudioSessionInterruptionTypeEnded,
             options = AVAudioSessionInterruptionOptionShouldResume,
         )
         pumpMainQueue()
 
         assertEquals(
-            listOf(
+            expected = listOf(
                 AudioInterruption.Began,
                 AudioInterruption.Ended(systemAllowsResume = false),
             ),
-            received,
+            actual = received,
         )
     }
 
     @Test
     fun `an interruption ended without shouldResume does not allow resuming`() = withSession { _, received ->
-        postInterruption(AVAudioSessionInterruptionTypeBegan)
-        postInterruption(AVAudioSessionInterruptionTypeEnded)
+        postInterruption(type = AVAudioSessionInterruptionTypeBegan)
+        postInterruption(type = AVAudioSessionInterruptionTypeEnded)
         pumpMainQueue()
 
         assertEquals(
-            listOf(
+            expected = listOf(
                 AudioInterruption.Began,
                 AudioInterruption.Ended(systemAllowsResume = false),
             ),
-            received,
+            actual = received,
         )
     }
 
@@ -162,15 +177,15 @@ class IosAudioSessionInterruptionTest {
      */
     @Test
     fun `foregrounding after a completed interruption adds nothing`() = withSession { _, received ->
-        postInterruption(AVAudioSessionInterruptionTypeBegan)
-        postInterruption(AVAudioSessionInterruptionTypeEnded)
+        postInterruption(type = AVAudioSessionInterruptionTypeBegan)
+        postInterruption(type = AVAudioSessionInterruptionTypeEnded)
         pumpMainQueue()
         val afterInterruption = received.size
 
         postAppDidBecomeActive()
         pumpMainQueue()
 
-        assertEquals(afterInterruption, received.size, "got extra events: $received")
+        assertEquals(expected = afterInterruption, actual = received.size, message = "got extra events: $received")
     }
 
     /**
@@ -183,7 +198,7 @@ class IosAudioSessionInterruptionTest {
         session.reacquire()
         pumpMainQueue()
 
-        assertTrue(received.isEmpty(), "expected no interruption event, got $received")
+        assertTrue(actual = received.isEmpty(), message = "expected no interruption event, got $received")
     }
 
     /**
@@ -192,9 +207,9 @@ class IosAudioSessionInterruptionTest {
      */
     @Test
     fun `acquire emits nothing`() = withSession { session, received ->
-        session.acquire(AudioSessionConfig(AudioSessionMode.Music))
+        session.acquire(config = AudioSessionConfig(mode = AudioSessionMode.Music))
         pumpMainQueue()
 
-        assertTrue(received.isEmpty(), "expected no interruption event, got $received")
+        assertTrue(actual = received.isEmpty(), message = "expected no interruption event, got $received")
     }
 }

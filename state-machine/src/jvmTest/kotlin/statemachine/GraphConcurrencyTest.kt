@@ -31,19 +31,19 @@ class GraphConcurrencyTest {
         val overlaps = AtomicInteger(0)
 
         val machine = graph {
-            initialState(Parity.Even)
-            state(Parity.Even) {
+            initialState(id = Parity.Even)
+            state(id = Parity.Even) {
                 on<Tick> {
-                    transitionTo(Parity.Odd) {
+                    transitionTo(id = Parity.Odd) {
                         if (inFlight.incrementAndGet() != 1) overlaps.incrementAndGet()
                         Thread.sleep(20)          // widen the window a race would use
                         inFlight.decrementAndGet()
                     }
                 }
             }
-            state(Parity.Odd) {
+            state(id = Parity.Odd) {
                 on<Tick> {
-                    transitionTo(Parity.Even) {
+                    transitionTo(id = Parity.Even) {
                         if (inFlight.incrementAndGet() != 1) overlaps.incrementAndGet()
                         Thread.sleep(20)
                         inFlight.decrementAndGet()
@@ -56,13 +56,13 @@ class GraphConcurrencyTest {
         val threads = (1..2).map {
             thread {
                 barrier.await()
-                repeat(10) { machine.consume(Tick) }
+                repeat(times = 10) { machine.consume(event = Tick) }
             }
         }
         threads.forEach { it.join() }
 
-        assertEquals(0, overlaps.get(), "two callers were inside a transition at once")
-        assertEquals(Parity.Even, machine.currentState.id, "20 transitions must land on Even")
+        assertEquals(expected = 0, actual = overlaps.get(), message = "two callers were inside a transition at once")
+        assertEquals(expected = Parity.Even, actual = machine.currentState.id, message = "20 transitions must land on Even")
     }
 
     /**
@@ -74,16 +74,16 @@ class GraphConcurrencyTest {
     fun `a transition never commits from a stale read of currentState`() {
         val staleReads = AtomicInteger(0)
         val machine = graph {
-            initialState(Parity.Even)
-            state(Parity.Even) {
+            initialState(id = Parity.Even)
+            state(id = Parity.Even) {
                 on<Tick> {
-                    transitionTo(Parity.Odd) { Thread.yield() }
+                    transitionTo(id = Parity.Odd) { Thread.yield() }
                 }
                 onEnter { _, _ -> }
             }
-            state(Parity.Odd) {
+            state(id = Parity.Odd) {
                 on<Tick> {
-                    transitionTo(Parity.Even) { Thread.yield() }
+                    transitionTo(id = Parity.Even) { Thread.yield() }
                 }
             }
         }.start()
@@ -94,7 +94,7 @@ class GraphConcurrencyTest {
         // Wrap each dispatch so we can check the before/after pair atomically.
         fun tick() = machine.withTransitionLock {
             val before = machine.currentState.id
-            machine.consume(Tick)
+            machine.consume(event = Tick)
             val after = machine.currentState.id
             observerLock.withLock {
                 if (lastSeen.get() != before) staleReads.incrementAndGet()
@@ -106,12 +106,12 @@ class GraphConcurrencyTest {
         val threads = (1..4).map {
             thread {
                 barrier.await()
-                repeat(200) { tick() }
+                repeat(times = 200) { tick() }
             }
         }
         threads.forEach { it.join() }
 
-        assertEquals(0, staleReads.get(), "a transition started from a state nobody was in")
+        assertEquals(expected = 0, actual = staleReads.get(), message = "a transition started from a state nobody was in")
     }
 
     /** Requirement 8 — stress. Strict alternation is the corruption detector. */
@@ -123,14 +123,14 @@ class GraphConcurrencyTest {
         val arrivalLock = ReentrantLock()
 
         val machine = graph {
-            initialState(Parity.Even)
-            state(Parity.Even) {
+            initialState(id = Parity.Even)
+            state(id = Parity.Even) {
                 onEnter { s, _ -> arrivalLock.withLock { arrivals += s } }
-                on<Tick> { transitionTo(Parity.Odd) { Thread.yield() } }
+                on<Tick> { transitionTo(id = Parity.Odd) { Thread.yield() } }
             }
-            state(Parity.Odd) {
+            state(id = Parity.Odd) {
                 onEnter { s, _ -> arrivalLock.withLock { arrivals += s } }
-                on<Tick> { transitionTo(Parity.Even) { Thread.yield() } }
+                on<Tick> { transitionTo(id = Parity.Even) { Thread.yield() } }
             }
         }.start()
 
@@ -142,7 +142,7 @@ class GraphConcurrencyTest {
             thread {
                 ready.countDown()
                 go.await()
-                repeat(perThread) { machine.consume(Tick) }
+                repeat(times = perThread) { machine.consume(event = Tick) }
             }
         }
         ready.await()
@@ -150,20 +150,20 @@ class GraphConcurrencyTest {
         workers.forEach { it.join() }
 
         val total = threads * perThread
-        assertEquals(total, arrivals.size, "every consume() must produce exactly one transition")
+        assertEquals(expected = total, actual = arrivals.size, message = "every consume() must produce exactly one transition")
 
         // Every event is legal from wherever the machine is, so the arrival sequence
         // must alternate perfectly. Two threads committing off one read would show up
         // here as a repeated state.
         val firstBreak = (1 until arrivals.size).firstOrNull { arrivals[it] == arrivals[it - 1] }
         assertNull(
-            firstBreak,
-            "sequence broke at index $firstBreak: ${arrivals.getOrNull((firstBreak ?: 1) - 1)} " +
-                "then ${arrivals.getOrNull(firstBreak ?: 1)}",
+            actual = firstBreak,
+            message = "sequence broke at index $firstBreak: ${arrivals.getOrNull(index = (firstBreak ?: 1) - 1)} " +
+                "then ${arrivals.getOrNull(index = firstBreak ?: 1)}",
         )
 
         val expected = if (total % 2 == 0) Parity.Even else Parity.Odd
-        assertEquals(expected, machine.currentState.id)
+        assertEquals(expected = expected, actual = machine.currentState.id)
     }
 
     /** Requirement 8, via coroutines on a real multi-threaded pool rather than raw threads. */
@@ -173,18 +173,18 @@ class GraphConcurrencyTest {
         val inFlight = AtomicInteger(0)
 
         val machine = graph {
-            initialState(Parity.Even)
-            state(Parity.Even) {
+            initialState(id = Parity.Even)
+            state(id = Parity.Even) {
                 on<Tick> {
-                    transitionTo(Parity.Odd) {
+                    transitionTo(id = Parity.Odd) {
                         if (inFlight.incrementAndGet() != 1) overlaps.incrementAndGet()
                         inFlight.decrementAndGet()
                     }
                 }
             }
-            state(Parity.Odd) {
+            state(id = Parity.Odd) {
                 on<Tick> {
-                    transitionTo(Parity.Even) {
+                    transitionTo(id = Parity.Even) {
                         if (inFlight.incrementAndGet() != 1) overlaps.incrementAndGet()
                         inFlight.decrementAndGet()
                     }
@@ -192,12 +192,12 @@ class GraphConcurrencyTest {
             }
         }.start()
 
-        withContext(Dispatchers.Default) {
-            (1..16).map { async { repeat(250) { machine.consume(Tick) } } }.awaitAll()
+        withContext(context = Dispatchers.Default) {
+            (1..16).map { async { repeat(times = 250) { machine.consume(event = Tick) } } }.awaitAll()
         }
 
-        assertEquals(0, overlaps.get())
-        assertEquals(Parity.Even, machine.currentState.id, "4000 transitions must land on Even")
+        assertEquals(expected = 0, actual = overlaps.get())
+        assertEquals(expected = Parity.Even, actual = machine.currentState.id, message = "4000 transitions must land on Even")
     }
 
     /**
@@ -208,33 +208,33 @@ class GraphConcurrencyTest {
     @Test
     fun `a transition applies synchronously on a bare thread with no coroutine context`() {
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) { on<Signal.Go> { transitionTo(Light.Green) } }
-            state(Light.Green) {}
+            initialState(id = Light.Red)
+            state(id = Light.Red) { on<Signal.Go> { transitionTo(id = Light.Green) } }
+            state(id = Light.Green) {}
         }.start()
 
         val observedOnNextLine = AtomicReference<State?>(null)
         thread {
-            machine.consume(Signal.Go)
+            machine.consume(event = Signal.Go)
             observedOnNextLine.set(machine.currentState.id)
         }.join()
 
-        assertEquals(Light.Green, observedOnNextLine.get())
+        assertEquals(expected = Light.Green, actual = observedOnNextLine.get())
     }
 
     /** Requirement 3, under contention: a nested Decision must not deadlock a waiter. */
     @Test
     fun `a decision chain holds the lock through nested transitions without deadlocking`() {
         val machine = graph {
-            initialState(Light.Red)
-            state(Light.Red) { on<Signal.Go> { transitionTo(Light.Green) } }
-            state(Light.Green) {
+            initialState(id = Light.Red)
+            state(id = Light.Red) { on<Signal.Go> { transitionTo(id = Light.Green) } }
+            state(id = Light.Green) {
                 decision { _, _ -> Signal.Slow }
-                on<Signal.Slow> { transitionTo(Light.Yellow) }
+                on<Signal.Slow> { transitionTo(id = Light.Yellow) }
             }
-            state(Light.Yellow) {
+            state(id = Light.Yellow) {
                 decision { _, _ -> Signal.Halt }
-                on<Signal.Halt> { transitionTo(Light.Red) }
+                on<Signal.Halt> { transitionTo(id = Light.Red) }
             }
         }.start()
 
@@ -242,13 +242,13 @@ class GraphConcurrencyTest {
         val workers = (1..4).map {
             thread {
                 barrier.await()
-                repeat(100) { machine.consume(Signal.Go) }
+                repeat(times = 100) { machine.consume(event = Signal.Go) }
             }
         }
         workers.forEach { it.join(10_000) }
 
-        assertTrue(workers.none { it.isAlive }, "a worker deadlocked on a nested Decision")
+        assertTrue(actual = workers.none { it.isAlive }, message = "a worker deadlocked on a nested Decision")
         // Each Go runs Red -> Green -> Yellow -> Red, so the machine ends where it began.
-        assertEquals(Light.Red, machine.currentState.id)
+        assertEquals(expected = Light.Red, actual = machine.currentState.id)
     }
 }

@@ -94,10 +94,10 @@ kotlin {
         // actual-provider for `commonMain`'s expects — every `NativeVideoSurface`
         // fails to resolve.
         val skikoMain by creating {
-            dependsOn(commonMain.get())
+            dependsOn(other = commonMain.get())
         }
-        jvmMain.get().dependsOn(skikoMain)
-        iosMain.get().dependsOn(skikoMain)
+        jvmMain.get().dependsOn(other = skikoMain)
+        iosMain.get().dependsOn(other = skikoMain)
 
         commonMain.dependencies {
 
@@ -106,40 +106,40 @@ kotlin {
             // api-exposes both :core (the player contract and its state) and
             // :session (InterruptionConfig, AudioSessionMode, KMediaManager), so
             // all of them arrive through this one line.
-            implementation(project(":core"))
-            implementation(project(":session"))
-            implementation(project(":video"))
+            implementation(dependencyNotation = project(path = ":core"))
+            implementation(dependencyNotation = project(path = ":session"))
+            implementation(dependencyNotation = project(path = ":video"))
 
 
             // Compose Multiplatform UI stack
-            implementation(libs.compose.runtime)
-            implementation(libs.compose.runtime.saveable)
-            implementation(libs.compose.ui)
-            implementation(libs.compose.foundation)
-            implementation(libs.compose.material3)
+            implementation(dependencyNotation = libs.compose.runtime)
+            implementation(dependencyNotation = libs.compose.runtime.saveable)
+            implementation(dependencyNotation = libs.compose.ui)
+            implementation(dependencyNotation = libs.compose.foundation)
+            implementation(dependencyNotation = libs.compose.material3)
 
             // @Preview for the control templates. Annotations only, a few KB —
             // the renderer below is what would be heavy, and it stays on Android.
-            implementation(libs.compose.ui.tooling.preview)
+            implementation(dependencyNotation = libs.compose.ui.tooling.preview)
         }
 
         wasmJsMain.dependencies {
             // org.w3c.dom bindings for the <video> element the web surface hands
             // to Compose's HTML interop; :video api-exposes the same artifact,
             // but declaring it keeps the dependency honest.
-            implementation(libs.kotlinx.browser)
+            implementation(dependencyNotation = libs.kotlinx.browser)
         }
 
         androidMain.dependencies {
             // PlayerView + AspectRatioFrameLayout for the render surface.
-            implementation(libs.media3.ui)
-            implementation(libs.media3.exoplayer)
+            implementation(dependencyNotation = libs.media3.ui)
+            implementation(dependencyNotation = libs.media3.exoplayer)
             // LocalLifecycleOwner, for pause-on-ON_PAUSE.
-            implementation(libs.androidx.lifecycle.runtime.compose)
+            implementation(dependencyNotation = libs.androidx.lifecycle.runtime.compose)
             // Renders the common @Preview functions in the IDE. Android Studio
             // draws multiplatform previews through the Android variant, so the
             // renderer has to be on this classpath.
-            implementation(libs.compose.ui.tooling)
+            implementation(dependencyNotation = libs.compose.ui.tooling)
         }
 
 
@@ -147,7 +147,7 @@ kotlin {
             // Native.getComponentPointer, to hand an AWT canvas's HWND to Media
             // Foundation. Desktop-only, and only for the Windows render path —
             // macOS and Linux draw their frames through Compose and need none of it.
-            implementation(libs.jna)
+            implementation(dependencyNotation = libs.jna)
         }
 
         jvmTest.dependencies {
@@ -157,12 +157,12 @@ kotlin {
             // frames through Skia, and a test JVM has no skiko otherwise. Not
             // needed in jvmMain: an app depending on :ui brings it already, which
             // is why the sample renders while this test could not.
-            implementation(compose.desktop.currentOs)
+            implementation(dependencyNotation = compose.desktop.currentOs)
         }
 
         commonTest.dependencies {
-            implementation(libs.kotlin.test)
-            implementation(libs.kotlin.coroutines.test)
+            implementation(dependencyNotation = libs.kotlin.test)
+            implementation(dependencyNotation = libs.kotlin.coroutines.test)
         }
 
         iosTest {
@@ -177,7 +177,7 @@ mavenPublishing {
 
     signAllPublications()
 
-    coordinates(group.toString(), "ui", version.toString())
+    coordinates(groupId = group.toString(), artifactId = "ui", version = version.toString())
 
     pom {
         name = "kplayer-ui"

@@ -38,7 +38,7 @@ import kplayer.videoplayer.VideoPlayerState
 @Composable
 fun rememberVideoPlayer(
     interruptionConfig: StateFlow<InterruptionConfig> =
-        MutableStateFlow(InterruptionConfig.MediaPlayerDefault),
+        MutableStateFlow(value = InterruptionConfig.MediaPlayerDefault),
     audioSessionMode: AudioSessionMode = AudioSessionMode.Movie,
 ): MediaPlayer<MediaSource, VideoPlayerState> {
     val player = remember {
@@ -47,7 +47,7 @@ fun rememberVideoPlayer(
             audioSessionMode = audioSessionMode,
         )
     }
-    DisposableEffect(player) {
+    DisposableEffect(key1 = player) {
         onDispose { player.release() }
     }
     return player

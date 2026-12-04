@@ -4,25 +4,21 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application
         android:allowBackup="true"
-        android:label="Sample App"
+        android:label="KPlayer Studio"
         android:supportsRtl="true">
-        <activity android:name=".StudioActivity" android:exported="true" android:label="KPlayer Studio"
-            android:theme="@android:style/Theme.Material.NoActionBar"
-            android:supportsPictureInPicture="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
+        <activity android:name="MainActivity" android:exported="true"
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:supportsPictureInPicture="true"
+                  android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity
-            android:name=".MainActivity"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+        <activity-alias
+            android:name=".StudioActivity"
+            android:exported="true"
+            android:targetActivity="MainActivity" />
+        <activity android:name=".LegacySampleActivity" android:exported="true" />
     </application>
 </manifest>

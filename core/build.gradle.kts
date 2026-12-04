@@ -55,10 +55,10 @@ kotlin {
         // java.net — so the JDK half of the error classification is written once,
         // here, instead of once per JVM target.
         val jvmSharedMain by creating {
-            dependsOn(commonMain.get())
+            dependsOn(other = commonMain.get())
         }
-        jvmMain.get().dependsOn(jvmSharedMain)
-        androidMain.get().dependsOn(jvmSharedMain)
+        jvmMain.get().dependsOn(other = jvmSharedMain)
+        androidMain.get().dependsOn(other = jvmSharedMain)
 
         // The two Apple backends reach AVFoundation by completely different routes
         // — Kotlin/Native interop on iOS, JNA `objc_msgSend` on desktop — but both
@@ -67,9 +67,9 @@ kotlin {
         // front of Android and the browser) and it must not be written twice, so it
         // lives in a source set the two of them share and nobody else sees.
         val appleSharedMain by creating {
-            dependsOn(commonMain.get())
+            dependsOn(other = commonMain.get())
         }
-        jvmMain.get().dependsOn(appleSharedMain)
+        jvmMain.get().dependsOn(other = appleSharedMain)
 
         // `iosMain` is the one source set here the default hierarchy template
         // creates rather than the targets themselves, and configuring an edge on it
@@ -77,9 +77,9 @@ kotlin {
         // wired to nothing but commonMain. So the two edges the template would have
         // drawn are drawn explicitly below; without them every `actual` in iosMain
         // silently disappears from the compilation.
-        iosMain.get().dependsOn(appleSharedMain)
+        iosMain.get().dependsOn(other = appleSharedMain)
         listOf("iosX64Main", "iosArm64Main", "iosSimulatorArm64Main").forEach {
-            getByName(it).dependsOn(iosMain.get())
+            getByName(it).dependsOn(other = iosMain.get())
         }
 
         commonMain.dependencies {
@@ -87,11 +87,11 @@ kotlin {
             // api, not implementation: PlaybackStatus / PlaybackEvent implement the
             // state-machine's State / Event interfaces, so they are part of this
             // module's public API.
-            api(project(":state-machine"))
+            api(dependencyNotation = project(path = ":state-machine"))
 
             // api: AudioSession.interruptions and MediaPlayer.state expose Flow /
             // StateFlow in their public signatures.
-            api(libs.kotlin.coroutines.core)
+            api(dependencyNotation = libs.kotlin.coroutines.core)
 
         }
 
@@ -106,12 +106,12 @@ kotlin {
             // all `Dispatchers.Main` needs — nothing compiles against Swing types.
             // Swing rather than JavaFX because Compose Desktop composes on the AWT
             // event thread, which is exactly what this dispatcher targets.
-            implementation(libs.kotlin.coroutines.swing)
+            implementation(dependencyNotation = libs.kotlin.coroutines.swing)
         }
 
         commonTest.dependencies {
-            implementation(libs.kotlin.test)
-            implementation(libs.kotlin.coroutines.test)
+            implementation(dependencyNotation = libs.kotlin.test)
+            implementation(dependencyNotation = libs.kotlin.coroutines.test)
         }
 
     }
@@ -122,7 +122,7 @@ mavenPublishing {
 
     signAllPublications()
 
-    coordinates(group.toString(), "core", version.toString())
+    coordinates(groupId = group.toString(), artifactId = "core", version = version.toString())
 
     pom {
         name = "kplayer-core"

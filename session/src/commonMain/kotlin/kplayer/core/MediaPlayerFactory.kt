@@ -22,8 +22,8 @@ import kplayer.core.state.PlayerState
  * this across a module boundary.
  */
 fun <S : PlayerState<S>> MediaPlayer(
-    config: KMediaManagerBuilder<S>.() -> Unit = {}
+    config: KMediaManagerBuilder<S>.() -> Unit = {},
 ): MediaPlayer<MediaSource, S> =
     KMediaManagerBuilder<S>()
-        .apply(config)
+        .apply(block = config)
         .build()

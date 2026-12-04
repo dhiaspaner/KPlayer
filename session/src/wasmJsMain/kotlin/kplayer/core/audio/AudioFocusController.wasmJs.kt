@@ -21,7 +21,9 @@ internal object WebAudioSession : AudioSession {
 
     override val interruptions: Flow<AudioInterruption> = emptyFlow()
 
-    override fun acquire(config: AudioSessionConfig): Boolean = true
+    override fun acquire(
+        config: AudioSessionConfig,
+    ): Boolean = true
 
     override fun reacquire(): Boolean = true
 

@@ -10,14 +10,14 @@ import kplayer.core.state.MediaSource
 
 actual fun VideoPlayer(
     interruptionConfig: StateFlow<InterruptionConfig>,
-    audioSessionMode: AudioSessionMode
+    audioSessionMode: AudioSessionMode,
 ): MediaPlayer<MediaSource, VideoPlayerState> = MediaPlayer {
 
-    interruptionConfig(interruptionConfig)
+    interruptionConfig(config = interruptionConfig)
 
     player {
-        AndroidVideoPlayer(appContext)
+        AndroidVideoPlayer(context = appContext, mode = audioSessionMode)
     }
 
-    mode(audioSessionMode)
+    mode(mode = audioSessionMode)
 }

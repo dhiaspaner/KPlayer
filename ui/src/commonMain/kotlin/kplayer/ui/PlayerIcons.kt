@@ -20,54 +20,64 @@ import kplayer.ui.model.VideoScalingMode
 internal object PlayerIcons {
 
     @Composable
-    fun Play(modifier: Modifier = Modifier, tint: Color = Color.White) {
-        Canvas(modifier) {
+    fun Play(
+        modifier: Modifier = Modifier,
+        tint: Color = Color.White,
+    ) {
+        Canvas(modifier = modifier) {
             val path = Path().apply {
-                moveTo(size.width * 0.25f, size.height * 0.15f)
-                lineTo(size.width * 0.85f, size.height * 0.5f)
-                lineTo(size.width * 0.25f, size.height * 0.85f)
+                moveTo(x = size.width * 0.25f, y = size.height * 0.15f)
+                lineTo(x = size.width * 0.85f, y = size.height * 0.5f)
+                lineTo(x = size.width * 0.25f, y = size.height * 0.85f)
                 close()
             }
-            drawPath(path, tint)
+            drawPath(path = path, color = tint)
         }
     }
 
     @Composable
-    fun Pause(modifier: Modifier = Modifier, tint: Color = Color.White) {
-        Canvas(modifier) {
+    fun Pause(
+        modifier: Modifier = Modifier,
+        tint: Color = Color.White,
+    ) {
+        Canvas(modifier = modifier) {
             val barWidth = size.width * 0.22f
             val barHeight = size.height * 0.7f
             val top = size.height * 0.15f
-            drawRect(tint, Offset(size.width * 0.22f, top), Size(barWidth, barHeight))
-            drawRect(tint, Offset(size.width * 0.56f, top), Size(barWidth, barHeight))
+            drawRect(color = tint, topLeft = Offset(x = size.width * 0.22f, y = top), size = Size(width = barWidth, height = barHeight))
+            drawRect(color = tint, topLeft = Offset(x = size.width * 0.56f, y = top), size = Size(width = barWidth, height = barHeight))
         }
     }
 
     /** Four corner brackets pointing outwards (enter) or inwards (exit). */
     @Composable
-    fun Fullscreen(modifier: Modifier = Modifier, tint: Color = Color.White, exit: Boolean = false) {
-        Canvas(modifier) {
+    fun Fullscreen(
+        modifier: Modifier = Modifier,
+        tint: Color = Color.White,
+        exit: Boolean = false,
+    ) {
+        Canvas(modifier = modifier) {
             val stroke = Stroke(width = size.minDimension * 0.09f)
             val inset = size.minDimension * 0.18f
             val arm = size.minDimension * 0.24f
             // Each corner is an L drawn from the corner inwards (or the reverse).
             val corners = listOf(
-                Triple(Offset(inset, inset), 1f, 1f),
-                Triple(Offset(size.width - inset, inset), -1f, 1f),
-                Triple(Offset(inset, size.height - inset), 1f, -1f),
-                Triple(Offset(size.width - inset, size.height - inset), -1f, -1f),
+                Triple(first = Offset(x = inset, y = inset), second = 1f, third = 1f),
+                Triple(first = Offset(x = size.width - inset, y = inset), second = -1f, third = 1f),
+                Triple(first = Offset(x = inset, y = size.height - inset), second = 1f, third = -1f),
+                Triple(first = Offset(x = size.width - inset, y = size.height - inset), second = -1f, third = -1f),
             )
             corners.forEach { (corner, dx, dy) ->
-                val origin = if (exit) Offset(corner.x + arm * dx, corner.y + arm * dy) else corner
+                val origin = if (exit) Offset(x = corner.x + arm * dx, y = corner.y + arm * dy) else corner
                 val sx = if (exit) -dx else dx
                 val sy = if (exit) -dy else dy
                 drawPath(
-                    Path().apply {
-                        moveTo(origin.x + arm * sx, origin.y)
-                        lineTo(origin.x, origin.y)
-                        lineTo(origin.x, origin.y + arm * sy)
+                    path = Path().apply {
+                        moveTo(x = origin.x + arm * sx, y = origin.y)
+                        lineTo(x = origin.x, y = origin.y)
+                        lineTo(x = origin.x, y = origin.y + arm * sy)
                     },
-                    tint,
+                    color = tint,
                     style = stroke,
                 )
             }
@@ -76,15 +86,19 @@ internal object PlayerIcons {
 
     /** A frame whose inner rectangle hints at the current [VideoScalingMode]. */
     @Composable
-    fun Scaling(modifier: Modifier = Modifier, tint: Color = Color.White, mode: VideoScalingMode) {
-        Canvas(modifier) {
+    fun Scaling(
+        modifier: Modifier = Modifier,
+        tint: Color = Color.White,
+        mode: VideoScalingMode,
+    ) {
+        Canvas(modifier = modifier) {
             val stroke = Stroke(width = size.minDimension * 0.08f)
             val inset = size.minDimension * 0.15f
 
             drawRect(
                 color = tint,
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - inset * 2, size.height - inset * 2),
+                topLeft = Offset(x = inset, y = inset),
+                size = Size(width = size.width - inset * 2, height = size.height - inset * 2),
                 style = stroke,
             )
 
@@ -97,8 +111,8 @@ internal object PlayerIcons {
 
             drawRect(
                 color = tint,
-                topLeft = Offset(padX, padY),
-                size = Size(size.width - padX * 2, height = size.height - padY * 2)
+                topLeft = Offset(x = padX, y = padY),
+                size = Size(width = size.width - padX * 2, height = size.height - padY * 2)
             )
         }
     }

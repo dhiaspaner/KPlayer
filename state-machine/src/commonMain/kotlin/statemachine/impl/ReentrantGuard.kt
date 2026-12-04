@@ -24,7 +24,9 @@ internal expect class ReentrantGuard() {
 }
 
 /** Runs [block] holding the guard, releasing it even if [block] throws. */
-internal inline fun <T> ReentrantGuard.withGuard(block: () -> T): T {
+internal inline fun <T> ReentrantGuard.withGuard(
+    block: () -> T,
+): T {
     lock()
     try {
         return block()

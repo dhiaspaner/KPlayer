@@ -36,41 +36,36 @@ import kplayer.core.state.toPlaybackError
  * identical failure. [reportEngineFault] is the one deliberate exception, named so it
  * stands out: it is for a failure with no native vocabulary to classify at all.
  *
- * ### Nothing an engine reports is dropped
- *
- * The intake is an unbounded [Channel], so the enqueue behind every `report…` always
- * succeeds: a native callback can neither suspend nor be told "no room". Delivery is
- * then a suspending receive by the one consumer, so a slow [EngineMediaPlayer] makes
- * the queue grow rather than makes facts disappear.
- *
- * A [MutableSharedFlow] cannot offer that. `tryEmit` — the only emission a
- * non-suspending callback can make — returns `false` and discards the event once a
- * subscriber falls behind the buffer, which is exactly the stall during which the
- * events matter most.
- *
- * Two consequences worth knowing:
- *  - **Single consumer.** A channel hands each event to one receiver, and
- *    [EngineMediaPlayer] is the only one the seam allows. A second collector would
- *    not mirror the stream, it would steal from it.
- *  - **Nothing is lost before collection starts.** Events reported before anyone
- *    subscribes sit in the queue instead of vanishing, so an engine that faults on
- *    its very first native call is still heard.
+ * A source registration captures the reporter returned by [forGeneration]. At capacity
+ * the input closes with an explicit overflow failure. Callbacks after close are inert.
  */
-class MediaEventReporter {
+class MediaEventReporter private constructor(
+    private val intake: Channel<PlaybackEvent>,
+    private val generation: Long,
+) {
+    constructor() : this(intake = Channel(capacity = 1024), generation = 0)
 
-    private val intake = Channel<PlaybackEvent>(Channel.UNLIMITED)
+    internal data class Observation(
+        val generation: Long,
+        val event: PlaybackEvent,
+    ) : PlaybackEvent
 
+    fun forGeneration(
+        generation: Long,
+    ) = MediaEventReporter(intake = intake, generation = generation)
     val events: Flow<PlaybackEvent> = intake.receiveAsFlow()
+    fun close() { intake.close() }
 
     /**
      * Report a fact the shared vocabulary does not name — video's
      * [PlaybackEvent.SubtitleCueChanged] is the only one today. It lands in the
      * state machine, where the medium's `reduceCustom` hook interprets it.
      */
-    fun report(event: PlaybackEvent) {
-        // Cannot fail: an UNLIMITED channel has no capacity to run out of, and the
-        // channel is closed only when the engine is done for good.
-        intake.trySend(event)
+    fun report(
+        event: PlaybackEvent,
+    ) {
+        val result = intake.trySend(element = if (generation == 0L) event else Observation(generation = generation, event = event))
+        if (result.isFailure && !result.isClosed) intake.close(cause = PlaybackEventOverflowException())
     }
 
     /**
@@ -80,8 +75,10 @@ class MediaEventReporter {
      * the media — that is [reportCompleted]'s job, and reporting both makes the
      * player visibly flash through `Paused` on its way to `Completed`.
      */
-    fun reportPlaying(isPlaying: Boolean) = report(
-        if (isPlaying) PlaybackEvent.PlaybackStarted else PlaybackEvent.PlaybackPaused
+    fun reportPlaying(
+        isPlaying: Boolean,
+    ) = report(
+        event = if (isPlaying) PlaybackEvent.PlaybackStarted else PlaybackEvent.PlaybackPaused
     )
 
     /**
@@ -89,18 +86,23 @@ class MediaEventReporter {
      * with the same value; [EngineMediaPlayer] collapses runs into one started/ended
      * pair.
      */
-    fun reportBuffering(isBuffering: Boolean) = report(
-        if (isBuffering) PlaybackEvent.BufferingStarted else PlaybackEvent.BufferingEnded
+    fun reportBuffering(
+        isBuffering: Boolean,
+    ) = report(
+        event = if (isBuffering) PlaybackEvent.BufferingStarted else PlaybackEvent.BufferingEnded
     )
 
     /**
      * The source is loaded and playable. [durationMs] is `0` when unknown, as for a
      * live stream.
      */
-    fun reportReady(durationMs: Long) = report(PlaybackEvent.Ready(durationMs))
+    fun reportReady(
+        durationMs: Long,
+        isLive: Boolean? = null,
+    ) = report(event = PlaybackEvent.Ready(durationMs = durationMs, isLive = isLive))
 
     /** Played through to the end. */
-    fun reportCompleted() = report(PlaybackEvent.PlaybackCompleted)
+    fun reportCompleted() = report(event = PlaybackEvent.PlaybackCompleted)
 
     // ── Failures ──────────────────────────────────────────────────────────────
     //
@@ -118,7 +120,9 @@ class MediaEventReporter {
      * upgrade to it fixes every backend at the same time and a retry policy sees the
      * same verdict for the same failure on every platform.
      */
-    fun reportError(native: NativeError) = report(PlaybackEvent.Failure(native.toPlaybackError()))
+    fun reportError(
+        native: NativeError,
+    ) = report(event = PlaybackEvent.Failure(error = native.toPlaybackError()))
 
     /**
      * Something threw on a thread this engine owns — a poll tick, a native callback
@@ -129,7 +133,11 @@ class MediaEventReporter {
      * escape a scheduled tick silently cancels every later tick, so a poll loop that
      * does not funnel through here stops updating with nothing logged.
      */
-    fun reportError(cause: Throwable) = reportError(NativeError(cause))
+    fun reportError(
+        cause: Throwable,
+    ) {
+        if (cause !is kotlinx.coroutines.CancellationException) reportError(native = NativeError(cause = cause))
+    }
 
     /**
      * A failure the *engine itself* found, with no native error to classify.
@@ -145,11 +153,15 @@ class MediaEventReporter {
      * code here puts a copy of `:core`'s table inside a backend, which is how two
      * engines end up disagreeing about the same failure.
      */
-    fun reportEngineFault(error: PlaybackError) = report(PlaybackEvent.Failure(error))
+    fun reportEngineFault(
+        error: PlaybackError,
+    ) = report(event = PlaybackEvent.Failure(error = error))
 
     /**
      * Shorthand for an engine whose native stack offers nothing better than a string
      * — the [PlaybackError.Unknown] spelling of [reportEngineFault].
      */
-    fun reportEngineFault(message: String) = reportEngineFault(PlaybackError.Unknown(message))
+    fun reportEngineFault(
+        message: String,
+    ) = reportEngineFault(error = PlaybackError.Unknown(message = message))
 }

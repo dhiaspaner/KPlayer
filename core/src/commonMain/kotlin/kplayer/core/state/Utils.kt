@@ -16,7 +16,7 @@ import kplayer.core.MediaPlayer
  * of "is it playing" is a second thing to keep in step with [PlaybackStatus].
  */
 
-/** True only while frames are actually advancing. */
+/** Compatibility playing projection. details.activity exposes confirmed native activity. */
 val PlaybackState.isPlaying: Boolean
     get() = status == PlaybackStatus.Playing
 
@@ -33,7 +33,7 @@ val MediaPlayer<*, *>.isPlaying: Boolean
 
 /** Covers both the initial load and a mid-playback rebuffer. */
 val PlaybackState.isBuffering: Boolean
-    get() = status == PlaybackStatus.Buffering
+    get() = details.buffering || status == PlaybackStatus.Buffering
 
 /** True once the engine has reported a failure; [PlaybackState.errorMessage] has the detail. */
 val PlaybackState.hasError: Boolean
@@ -45,8 +45,8 @@ val PlaybackState.isSeekable: Boolean
 
 /** Playback progress in `0f..1f`; `0f` while the duration is still unknown. */
 val PlaybackState.progress: Float
-    get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(minimumValue = 0f, maximumValue = 1f) else 0f
 
 /** Buffered fraction in `0f..1f`, for a secondary seek-bar track. */
 val PlaybackState.bufferedProgress: Float
-    get() = if (durationMs > 0L) (bufferedPositionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    get() = if (durationMs > 0L) (bufferedPositionMs.toFloat() / durationMs).coerceIn(minimumValue = 0f, maximumValue = 1f) else 0f

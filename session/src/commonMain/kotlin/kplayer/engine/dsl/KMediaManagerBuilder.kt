@@ -3,10 +3,7 @@ package kplayer.engine.dsl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kplayer.core.MediaPlayer
 import kplayer.core.audio.AudioSession
 import kplayer.core.audio.AudioSessionConfig
@@ -30,42 +27,46 @@ class KMediaManagerBuilder<S : PlayerState<S>> {
     private var audioSessionFactory: () -> AudioSession = { createAudioSession() }
 
     private var observersFactory: (PlaybackInterruptionHandler) -> List<InterruptionObserver> =
-        { handler -> DefaultObservers(handler) }
+        { handler -> DefaultObservers(handler = handler) }
 
-    fun player(factory: () -> MediaPlayer<MediaSource, S>) =
+    fun player(
+        factory: () -> MediaPlayer<MediaSource, S>,
+    ) =
         apply { playerFactory = factory }
 
-    fun interruptionConfig(config: StateFlow<InterruptionConfig>) =
+    fun interruptionConfig(
+        config: StateFlow<InterruptionConfig>,
+    ) =
         apply { interruptionConfig = config }
 
-    fun mode(mode: AudioSessionMode) =
+    fun mode(
+        mode: AudioSessionMode,
+    ) =
         apply { this.mode = mode }
 
-    fun audioSession(factory: () -> AudioSession) =
+    fun audioSession(
+        factory: () -> AudioSession,
+    ) =
         apply { audioSessionFactory = factory }
 
-    fun observers(factory: (PlaybackInterruptionHandler) -> List<InterruptionObserver>) = apply { observersFactory = factory }
+    fun observers(
+        factory: (PlaybackInterruptionHandler) -> List<InterruptionObserver>,
+    ) = apply { observersFactory = factory }
 
     fun build(): MediaPlayer<MediaSource, S> {
 
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val player = playerFactory()
+        // Managed work re-enters the engine dispatcher before using any native session.
+        val dispatcher = if (player is kplayer.core.player.EngineMediaPlayer<*>) Dispatchers.Default else Dispatchers.Main.immediate
+        val scope = CoroutineScope(context = SupervisorJob() + dispatcher)
 
         // the ONE place allowed to import both AudioFocusPolicy and AudioSessionConfig
-        val sessionConfig: StateFlow<AudioSessionConfig> = interruptionConfig
-            .map { it.audioFocusPolicy.toAudioSessionConfig(mode) }
-            .stateIn(
-                scope = scope,
-                started = SharingStarted.Eagerly,
-                initialValue = interruptionConfig.value.audioFocusPolicy.toAudioSessionConfig(mode)
-            )
-
         // Shared between the coordinator (owns config) and the handler (resume
         // re-acquires ownership via session.reacquire()).
         val audioSession = audioSessionFactory()
         val audioSessionCoordinator = AudioSessionCoordinator(
             session = audioSession,
-            config = sessionConfig,   // plain audio.core type — no AudioFocusPolicy import here
+            config = { interruptionConfig.value.audioFocusPolicy.toAudioSessionConfig(mode = mode) },
         )
 
         val handler = DefaultPlaybackInterruptionHandler(
@@ -76,12 +77,13 @@ class KMediaManagerBuilder<S : PlayerState<S>> {
             // keep-playing watch along with everything else.
             scope = scope,
         )
-        val observers = observersFactory(handler)
+
 
         return KMediaManager(
             player = player,
             playbackInterruptionHandler = handler,
-            observers = observers,
+            observers = emptyList(),
+            observerFactory = observersFactory,
             scope = scope,
             audioSessionCoordinator = audioSessionCoordinator,
         )

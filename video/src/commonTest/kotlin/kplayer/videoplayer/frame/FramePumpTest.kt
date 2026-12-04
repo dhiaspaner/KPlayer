@@ -37,16 +37,21 @@ class FramePumpTest {
             return hasNew
         }
 
-        override fun publishCurrentFrame(into: FrameBuffer): Boolean {
+        override fun publishCurrentFrame(
+            into: FrameBuffer,
+        ): Boolean {
             publishCalls++
             val value = frameToGive ?: return false
-            into.publish(width = 2, height = 2, rowBytes = 8) { it.fill(value.toByte()) }
+            into.publish(width = 2, height = 2, rowBytes = 8) { it.fill(element = value.toByte()) }
             return true
         }
     }
 
-    private fun pump(source: FakePixelSource, frames: FrameBuffer = FrameBuffer()) =
-        FramePump(frames, source) to frames
+    private fun pump(
+        source: FakePixelSource,
+        frames: FrameBuffer = FrameBuffer(),
+    ) =
+        FramePump(frames = frames, source = source) to frames
 
     /**
      * The reported symptom, as a unit test. A paused player's time does not
@@ -56,46 +61,46 @@ class FramePumpTest {
     @Test
     fun `the first frame is published even when nothing is new`() {
         val source = FakePixelSource().apply { hasNew = false }
-        val (pump, frames) = pump(source)
+        val (pump, frames) = pump(source = source)
 
         pump.tick()
 
         assertNotNull(
-            frames.latest(),
-            "a surface attached to a paused player must still show the current frame",
+            actual = frames.latest(),
+            message = "a surface attached to a paused player must still show the current frame",
         )
     }
 
     @Test
     fun `once a frame exists the cheap gate takes over`() {
         val source = FakePixelSource().apply { hasNew = false }
-        val (pump, _) = pump(source)
+        val (pump, _) = pump(source = source)
         pump.tick()
         val publishesAfterFirst = source.publishCalls
 
-        repeat(5) { pump.tick() }
+        repeat(times = 5) { pump.tick() }
 
         // At 4K a frame is 33 MB; re-copying one the renderer already has, sixty
         // times a second, is the thing the gate exists to prevent.
         assertEquals(
-            publishesAfterFirst,
-            source.publishCalls,
-            "nothing new should mean no copy once a frame is on screen",
+            expected = publishesAfterFirst,
+            actual = source.publishCalls,
+            message = "nothing new should mean no copy once a frame is on screen",
         )
     }
 
     @Test
     fun `a new frame is taken`() {
         val source = FakePixelSource()
-        val (pump, frames) = pump(source)
+        val (pump, frames) = pump(source = source)
         pump.tick()
 
         source.hasNew = true
         source.frameToGive = 2
         pump.tick()
 
-        val frame = assertNotNull(frames.latest())
-        assertTrue(frame.pixels.all { it == 2.toByte() })
+        val frame = assertNotNull(actual = frames.latest())
+        assertTrue(actual = frame.pixels.all { it == 2.toByte() })
     }
 
     /**
@@ -106,7 +111,7 @@ class FramePumpTest {
     @Test
     fun `a requested refresh forces a copy with nothing new`() {
         val source = FakePixelSource()
-        val (pump, frames) = pump(source)
+        val (pump, frames) = pump(source = source)
         pump.tick()
         source.hasNew = false
         source.frameToGive = 7
@@ -114,21 +119,21 @@ class FramePumpTest {
         pump.requestRefresh()
         pump.tick()
 
-        assertTrue(assertNotNull(frames.latest()).pixels.all { it == 7.toByte() })
+        assertTrue(actual = assertNotNull(actual = frames.latest()).pixels.all { it == 7.toByte() })
     }
 
     @Test
     fun `a refresh applies once and then stops forcing`() {
         val source = FakePixelSource()
-        val (pump, _) = pump(source)
+        val (pump, _) = pump(source = source)
         pump.tick()
         pump.requestRefresh()
         pump.tick()
         val publishes = source.publishCalls
 
-        repeat(3) { pump.tick() }
+        repeat(times = 3) { pump.tick() }
 
-        assertEquals(publishes, source.publishCalls, "the refresh should not latch on")
+        assertEquals(expected = publishes, actual = source.publishCalls, message = "the refresh should not latch on")
     }
 
     /**
@@ -139,7 +144,7 @@ class FramePumpTest {
     @Test
     fun `a refresh that finds nothing is retried`() {
         val source = FakePixelSource()
-        val (pump, _) = pump(source)
+        val (pump, _) = pump(source = source)
         pump.tick()
 
         source.hasNew = false
@@ -152,40 +157,40 @@ class FramePumpTest {
         pump.tick()
 
         assertTrue(
-            source.publishCalls > publishesWhileEmpty,
-            "the refresh should survive a tick that produced nothing",
+            actual = source.publishCalls > publishesWhileEmpty,
+            message = "the refresh should survive a tick that produced nothing",
         )
     }
 
     @Test
     fun `an unattached source ends the tick`() {
         val source = FakePixelSource().apply { attached = false }
-        val (pump, frames) = pump(source)
+        val (pump, frames) = pump(source = source)
 
         pump.tick()
 
-        assertNull(frames.latest())
+        assertNull(actual = frames.latest())
         // Not even asked: there is no output to ask.
-        assertEquals(0, source.hasNewFrameCalls)
-        assertEquals(0, source.publishCalls)
+        assertEquals(expected = 0, actual = source.hasNewFrameCalls)
+        assertEquals(expected = 0, actual = source.publishCalls)
     }
 
     @Test
     fun `attachment is rechecked every tick`() {
         val source = FakePixelSource()
-        val (pump, _) = pump(source)
+        val (pump, _) = pump(source = source)
 
-        repeat(3) { pump.tick() }
+        repeat(times = 3) { pump.tick() }
 
         // The item can be replaced underneath — a load while playing orphans the
         // previous attachment — so this cannot be done once at startup.
-        assertEquals(3, source.ensureAttachedCalls)
+        assertEquals(expected = 3, actual = source.ensureAttachedCalls)
     }
 
     @Test
     fun `reset drops a pending refresh`() {
         val source = FakePixelSource()
-        val (pump, _) = pump(source)
+        val (pump, _) = pump(source = source)
         pump.tick()
         val publishes = source.publishCalls
 
@@ -194,6 +199,6 @@ class FramePumpTest {
         source.hasNew = false
         pump.tick()
 
-        assertEquals(publishes, source.publishCalls)
+        assertEquals(expected = publishes, actual = source.publishCalls)
     }
 }
