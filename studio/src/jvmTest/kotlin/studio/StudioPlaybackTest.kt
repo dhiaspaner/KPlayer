@@ -45,7 +45,11 @@ internal class TestPlayer : MediaPlayer<MediaSource, AudioPlayerState> {
 internal class StudioHarness {
     val storage = mutableMapOf<String, String>()
     val engines = mutableListOf<TestPlayer>()
-    val owner = StudioPlayback(library = StudioLibrary(read = storage::get, write = storage::set), create = { _, _ -> TestPlayer().also(block = engines::add) },
+    val configs = mutableListOf<StateFlow<kplayer.interruption.InterruptionConfig>>()
+    val owner = StudioPlayback(library = StudioLibrary(read = storage::get, write = storage::set), create = { _, config ->
+        configs += config
+        TestPlayer().also(block = engines::add)
+    },
         dispatcher = Dispatchers.Unconfined, resolveBundled = { MediaSource.FilePath(path = it) })
     val active get() = requireNotNull(value = owner.active.value)
 }

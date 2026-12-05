@@ -90,6 +90,40 @@ class KMediaManagerAudioFocusTest {
     }
 
     @Test
+    fun userPauseBeforeFocusReturnsKeepsCustomPlayerPaused() = runTest {
+        val audioSession = FakeAudioSession()
+        val player = FakePlayer()
+        val manager = createManager(player = player, focusController = audioSession)
+        player.loadAndPlay()
+
+        audioSession.emitInterruption(interruption = AudioInterruption.Began)
+        manager.pause()
+        audioSession.emitInterruption(interruption = AudioInterruption.Ended(systemAllowsResume = true))
+        runCurrent()
+
+        assertEquals(expected = PlaybackStatus.Paused, actual = manager.state.value.status)
+        assertEquals(expected = 1, actual = player.playCallCount)
+        manager.release()
+    }
+
+    @Test
+    fun customPlayerDrainsAcceptedCommandsBeforeRelease() = runTest {
+        val player = FakePlayer()
+        val manager = createManager(player = player, focusController = FakeAudioSession())
+        manager.play()
+        manager.seekTo(positionMs = 500)
+        manager.release()
+        manager.play()
+        manager.seekTo(positionMs = 1000)
+        manager.release()
+        runCurrent()
+
+        assertEquals(expected = 1, actual = player.playCallCount)
+        assertEquals(expected = 500L, actual = manager.state.value.positionMs)
+        assertEquals(expected = PlaybackStatus.Released, actual = manager.state.value.status)
+    }
+
+    @Test
     fun `transient audio focus loss pauses playback`() = runTest {
         val focusController = FakeAudioSession()
         val player = FakePlayer()
@@ -147,14 +181,15 @@ class KMediaManagerAudioFocusTest {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-private fun TestScope.createManager(
+internal fun TestScope.createManager(
     player: FakePlayer,
     focusController: AudioSession,
+    config: InterruptionConfig = InterruptionConfig.MediaPlayerDefault,
 ): KMediaManager<FakePlaybackState, FakePlayer> {
     val manager = KMediaManager(
         player = player,
         playbackInterruptionHandler = DefaultPlaybackInterruptionHandler(
-            config = MutableStateFlow(value = InterruptionConfig.MediaPlayerDefault),
+            config = MutableStateFlow(value = config),
             player = player,
             audioSession = focusController,
         ),

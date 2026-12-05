@@ -202,7 +202,7 @@ data class VideoSurfaceConfig(
      */
     val renderMode: VideoRenderMode = VideoRenderMode.Default,
 
-    /** Reserved for source compatibility. AVKit PiP can issue transport outside session policy. */
-    @Deprecated(message = "The SDK surface disables AVKit PiP to keep transport under session policy")
+    /** Use a session-scoped PictureInPictureHost to enable PiP. */
+    @Deprecated(message = "Use PictureInPictureHost around the inline surface")
     val allowsPip: Boolean = false,
 )

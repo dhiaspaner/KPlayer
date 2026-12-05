@@ -88,7 +88,14 @@ open class EngineMediaPlayer<S : PlayerState<S>>(
 
     fun dispatchSession(
         operation: (PlaybackSessionControl) -> Unit,
-    ) = submit { operation(control) }
+    ) {
+        tryDispatchSession(operation = operation)
+    }
+
+    /** Admission is thread-safe. Only the mailbox consumer invokes the operation. */
+    fun tryDispatchSession(
+        operation: (PlaybackSessionControl) -> Unit,
+    ): Boolean = submit { operation(control) }
 
     init {
         require(value = positionSyncIntervalMs > 0)
@@ -151,9 +158,10 @@ open class EngineMediaPlayer<S : PlayerState<S>>(
 
     private fun submit(
         operation: () -> Unit,
-    ) {
+    ): Boolean {
         val sent = inbox.trySend(element = operation)
         if (sent.isFailure && !sent.isClosed) inbox.close(cause = PlaybackEventOverflowException())
+        return sent.isSuccess
     }
 
     final override fun execute(

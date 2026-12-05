@@ -69,7 +69,7 @@ Collectors are owned by their calling scopes. State and public events stay hot t
 | Media Foundation | A single worker owns COM initialization, media engine, polling, WIC bitmap transfers and teardown. Frame-server output and transport share the worker. The COM notification sink is retained with the engine. Windows runtime verification is listed separately |
 | GStreamer | A separate playbin, bus listeners and video appsink belong to each source. PAUSED preroll supplies readiness. Only the pipeline's own state changes supply activity. A one-shot metadata read queries duration and live latency. Its owner waits for an admitted read before disposing the pipeline. Appsink consumes and disposes samples on the streaming thread. Disconnect, transition to NULL and dispose on replacement or release |
 | Browser | The DOM event loop owns the element. Replacing its resource removes listeners, aborts selection through load(), and binds fresh listeners. Play promises retain their attempt and registration. Pause, a newer play, source change and release invalidate older attempts. Managed browser players route supported Media Session transport handlers through onAction. The last player to claim the document session handles its controls |
-| Surfaces | Android and iOS attach on the UI thread. The view owns the detach callback, the engine owns final disconnection. Web borrows the engine's element. Desktop surfaces read published frame data. SDK transport uses common controls. AVKit PiP and automatic Now Playing integration are disabled on the managed surface because AVKit can otherwise operate AVPlayer independently |
+| Surfaces | Android and iOS attach on the UI thread. The view owns the detach callback, the engine owns final disconnection. Web borrows the engine's element. Desktop surfaces read published frame data. SDK transport uses common controls. The optional PictureInPictureHost retains the AVKit controller and enables native PiP controls. Automatic Now Playing integration stays disabled |
 
 The platform semantics behind these mappings are documented by the platform owners. [Media3 event batches](https://developer.android.com/media/media3/exoplayer/listening-to-player-events) · [Media3 live timeline](https://developer.android.com/media/media3/exoplayer/live-streaming) · [AVPlayer waiting](https://developer.apple.com/documentation/avfoundation/avplayer/reasonforwaitingtoplay) · [AVPlayer timeline type](https://developer.apple.com/documentation/avfoundation/avplayeritemaccesslogevent/playbacktype) · [GStreamer bus](https://gstreamer.freedesktop.org/documentation/application-development/basics/bus.html) · [Media Foundation and COM](https://learn.microsoft.com/en-us/windows/win32/medfound/media-foundation-and-com) · [HTML media resource selection](https://html.spec.whatwg.org/multipage/media.html) · [Media Session](https://www.w3.org/TR/mediasession/)
 
@@ -212,3 +212,67 @@ To include both optional Studio tests after a previous cached JVM run, execute t
 ```sh
 STUDIO_NATIVE_TEST=1 STUDIO_NETWORK_TEST=1 JAVA_TOOL_OPTIONS=-Djna.library.path=/opt/homebrew/lib ./gradlew :studio:jvmTest --rerun
 ```
+
+## Picture in picture
+
+Keep the player in the video session owner, for example an Android ViewModel.
+Place `PictureInPictureHost(player = player) { … }` above the inline surface so
+the host survives navigation. Release the player when the session ends.
+Import `kplayer.videoplayer.pictureInPicture` and collect `player.pictureInPicture.state` to render a custom entry button when
+`canRequestEnter` is true. Call the suspending `requestEnter()` or
+`requestRestore()` from the button's coroutine scope. A completed result
+requires a native confirmation. Transition failures leave playback errors
+and the selected item in the playback session. Closing queue admission makes new requests
+return `Unavailable`. Release settles an unfinished native transition with `Failed`.
+Cancellation of the caller or session can cancel the waiting coroutine.
+
+Studio's video screen uses this common policy inside its interruption config.
+
+```kotlin
+val policy = videoPlaybackPolicy {
+    on(event = AppVisibility.Backgrounded, whenPlaying = true) {
+        playback(decision = PlaybackDecision.Continue)
+        presentation(decision = PresentationDecision.EnterPictureInPicture)
+        ifPresentationUnavailable {
+            playback(decision = PlaybackDecision.Pause)
+            recovery(decision = ResumePolicy.Never)
+        }
+    }
+}
+val config = InterruptionConfig.StrictManualResume.copy(videoPolicy = policy)
+```
+
+The default recovery for a failed presentation inherits the configured background interruption policy. Omitted playback and recovery decisions inherit the corresponding interruption
+config. Presentation defaults to KeepCurrent. Pending Play while buffering
+qualifies for automatic entry. Android can specialize the generic background
+rule for UserLeftApp and ScreenLocked. Focus loss and headphone disconnects
+use the existing InterruptionCause events and resume arbitration.
+
+The session processes host and lifecycle callbacks in mailbox acceptance order. Android
+classifies screen lock at process stop. Its Activity leave hint and process background
+notification can arrive separately. A queued leave hint selects the Home rule before the
+generic pause commits. If a genuine generic pause has already run when the hint arrives,
+the session keeps that pause during entry. Successful PiP entry can then resume playback
+if the Home rule permits it and the user still wants to play. Entry failure applies the
+fallback once. Foreground return ends this transition.
+
+* **Android** uses ComponentActivity on API 26 and later. Declare
+  `android:supportsPictureInPicture="true"` and handle
+  `orientation|screenSize|smallestScreenSize|screenLayout` in the Activity
+  manifest. The sample manifest also declares a package-visibility query for
+  the per-app PiP settings action. Render just the video when the Activity is
+  in PiP. The system provides the return-to-Activity control. Audio focus
+  remains with the existing playback integration.
+* **iOS** uses the retained AVPlayerViewController and its native entry and
+  return controls. Enable Background Modes → Audio, AirPlay, and Picture in
+  Picture in Xcode. Configure the application's playback audio session for
+  background media. KPlayer's presentation host uses the existing session.
+  Supply the host's `restore` callback if restoration requires navigation.
+  Invoke its completion with the result once the inline screen is ready.
+  AVPlayerViewController provides start, failure, stop and UI restoration
+  callbacks. A generic stop has an unknown exit reason.
+* **Desktop JVM** uses a floating, always-on-top Compose window when the live
+  backend publishes frames. The window includes transport and Return to
+  player controls. Both windows use the same session.
+* **Web and unavailable desktop backends** report Unsupported. Inline
+  playback keeps its existing behavior.

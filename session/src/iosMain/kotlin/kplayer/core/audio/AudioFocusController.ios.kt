@@ -169,8 +169,10 @@ internal class IosAudioSession : AudioSession {
     // *session* knows: interruptions, and nothing else.
 
     override fun dispose() {
-        release()
-        _interruptions.close()
-        NSNotificationCenter.defaultCenter.removeObserver(observer = interruptionObserver)
+        kplayer.core.player.closeResources(
+            ::release,
+            _interruptions::close,
+            { NSNotificationCenter.defaultCenter.removeObserver(observer = interruptionObserver) },
+        )
     }
 }

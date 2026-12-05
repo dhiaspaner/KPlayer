@@ -14,6 +14,7 @@ import kplayer.core.audio.AudioSession
 import kplayer.core.state.MediaSource
 import kplayer.core.state.PlaybackState
 import kplayer.core.state.PlaybackStatus
+import kplayer.core.state.eligibleForVideoPresentation
 import kplayer.core.state.isPlaying
 
 /**
@@ -44,7 +45,7 @@ import kplayer.core.state.isPlaying
  *   unhandled.
  */
 class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
-    private val config: StateFlow<InterruptionConfig> = MutableStateFlow(value = InterruptionConfig.StrictManualResume),
+    internal val config: StateFlow<InterruptionConfig> = MutableStateFlow(value = InterruptionConfig.StrictManualResume),
     private val player: MediaPlayer<MediaSource, S>,
     private val interruptions: InterruptionManager = InterruptionManager(),
     private val audioSession: AudioSession,
@@ -58,7 +59,7 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
     private var systemPermits = true
     private var revision = 0L
     private var manualResumeRequired = false
-    internal var dispatchRecovery: ((() -> Unit) -> Unit) = { it() }
+    internal var dispatchRecovery: (Long) -> Unit = ::recover
     internal var control: PlaybackSessionControl? = null
 
     internal fun mayRequestFocusManually(
@@ -136,7 +137,33 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
     }
 
     /** Strictest resume policy seen across the current chain; reset when it clears. */
-    private var chainResume = ResumePolicy.Always
+    private val chainResume = mutableMapOf<InterruptionCause, ResumePolicy>()
+
+    private fun rememberRecovery(
+        cause: InterruptionCause,
+        resume: ResumePolicy,
+    ) {
+        chainResume[cause] = maxOf(a = chainResume[cause] ?: ResumePolicy.Always, b = resume)
+    }
+
+    internal val onlyBackgroundInterrupts: Boolean
+        get() = interruptions.active.value == setOf(element = InterruptionCause.AppBackgrounded)
+
+    /** Replace the provisional background decision while retaining restrictions from other causes. */
+    internal fun reclassifyBackground(
+        replacement: InterruptionResponse?,
+    ) {
+        val cause = InterruptionCause.AppBackgrounded
+        if (cause !in interruptions.active.value) return
+        if (replacement?.pausesPlayback == true) {
+            chainResume[cause] = replacement.resume
+        } else {
+            chainResume.remove(key = cause)
+            beganWithConfig.remove(key = cause)
+            finishInterruption(cause = cause)
+        }
+    }
+    private val beganWithConfig = mutableMapOf<InterruptionCause, InterruptionConfig>()
 
     /** Volume captured when ducking began, restored when it ends; null when not ducked. */
     private var volumeBeforeDuck: Float? = null
@@ -169,11 +196,18 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
         volumeBeforeDuck = null
     }
 
-    private fun onBegan(
+    internal fun onBegan(
         cause: InterruptionCause,
+        rule: VideoEventPolicy? = config.value.videoPolicy?.rules?.get(cause)?.takeIf {
+            !it.whenPlaying || player.state.value.eligibleForVideoPresentation
+        },
     ) {
-        val response = config.value.responseFor(cause = cause)
-        if (cause in interruptions.active.value) return
+        val base = config.value.responseFor(cause = cause)
+        val response = rule?.resolve(base = base) ?: base
+        if (cause in interruptions.active.value) {
+            if (response.pausesPlayback) rememberRecovery(cause = cause, resume = response.resume)
+            return
+        }
         if (!response.pausesPlayback) { // e.g. Ignore / KeepState / ContinuePlayback
             keepPlayingThrough(cause = cause)
             return
@@ -188,11 +222,12 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
                 player.state.value.status !in setOf(PlaybackStatus.Stopped, PlaybackStatus.Completed, PlaybackStatus.Released)
             else player.isPlaying
             systemPermits = true
-            chainResume = ResumePolicy.Always
+            chainResume.clear()
         }
+        beganWithConfig[cause] = config.value
         interruptions.begin(cause = cause)
         // Stacked interruptions tighten the chain to the most restrictive policy.
-        chainResume = maxOf(a = chainResume, b = response.resume)
+        rememberRecovery(cause = cause, resume = response.resume)
 
         if (control != null) control?.suppress(value = true) else if (player.isPlaying) player.pause()
     }
@@ -202,13 +237,20 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
         systemAllowsResume: Boolean,
     ) {
         if (cause !in interruptions.active.value) return // never began, or already ended
-        val currentPolicy = config.value.responseFor(cause = cause)
-        if (currentPolicy.pausesPlayback) chainResume = maxOf(a = chainResume, b = currentPolicy.resume)
+        val base = config.value.responseFor(cause = cause)
+        val currentPolicy = config.value.videoPolicy?.rules?.get(cause)?.takeUnless { it.whenPlaying }?.resolve(base = base) ?: base
+        if (beganWithConfig.remove(key = cause) != config.value && currentPolicy.pausesPlayback) rememberRecovery(cause = cause, resume = currentPolicy.resume)
         systemPermits = systemPermits && systemAllowsResume
+        finishInterruption(cause = cause)
+    }
+
+    private fun finishInterruption(
+        cause: InterruptionCause,
+    ) {
         interruptions.end(cause = cause)
         if (interruptions.active.value.isNotEmpty()) return // something else still holds us paused
 
-        val resume = wantsResume && when (chainResume) {
+        val resume = wantsResume && when (chainResume.values.maxOrNull() ?: ResumePolicy.Always) {
             ResumePolicy.Never -> false
             ResumePolicy.WhenSystemAllows -> systemPermits
             ResumePolicy.Always -> true
@@ -268,11 +310,15 @@ class DefaultPlaybackInterruptionHandler<S : PlaybackState>(
 
             // Something that *should* hold us paused arrived in the meantime —
             // a call, a backgrounding. That pause outranks this one.
-            if (platformPaused) dispatchRecovery {
-                if (expectedRevision == revision && interruptions.active.value.isEmpty()) {
-                    control?.resume() ?: player.play()
-                }
-            }
+            if (platformPaused) dispatchRecovery(expectedRevision)
+        }
+    }
+
+    internal fun recover(
+        expectedRevision: Long,
+    ) {
+        if (expectedRevision == revision && interruptions.active.value.isEmpty()) {
+            control?.resume() ?: player.play()
         }
     }
 }

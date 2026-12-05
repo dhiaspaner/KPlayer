@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""Run KPlayer's policy tests with the repository wrapper and one explicitly selected device."""
+import argparse
+from collections import Counter
+from datetime import datetime
+from functools import lru_cache
+from html import escape
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+COLUMNS = ("Scenario ID", "Policy", "Initial state", "Trigger", "Expected", "Observed", "Test layer", "Result")
+LOCAL = {
+    "session": ("session", "jvmTest", ["kplayer.*"]),
+    "host": ("session", "testAndroidHostTest", ["kplayer.core.audio.AndroidFocusMappingTest"]),
+    "studio": ("studio", "jvmTest", ["studio.*Policy*Test", "studio.StudioInteractionTest.editorLimitsPresentationAndRemovesSpecificOverrides"]),
+}
+
+
+class Blocked(Exception):
+    pass
+
+
+def record(rows, scenario, policy, initial, trigger, expected, observed, layer, result):
+    rows.append(dict(zip(COLUMNS, (scenario, policy, initial, trigger, expected, observed, layer, result))))
+
+
+def run(args, timeout=60, log=None):
+    try:
+        result = subprocess.run(args, cwd=ROOT, text=True, encoding="utf-8", errors="replace",
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        if log:
+            log.write_text(result.stdout)
+        return result
+    except subprocess.TimeoutExpired as error:
+        if log:
+            output = error.stdout or b""
+            log.write_text(output.decode("utf-8", "replace") if isinstance(output, bytes) else output)
+        raise Blocked(f"Timed out after {timeout} seconds: {shlex.join(args)}") from error
+    except OSError as error:
+        raise Blocked(str(error)) from error
+
+
+def gradle(args, log):
+    command = [str(ROOT / "gradlew"), "--console=plain", "--continue", *args]
+    print(shlex.join(command), flush=True)
+    result = run(command, timeout=1800, log=log)
+    return result.returncode
+
+
+@lru_cache(maxsize=None)
+def kotlin_fixture(module, classname):
+    filename = classname.rsplit(".", 1)[-1] + ".kt"
+    files = list((ROOT / module / "src").glob("**/" + filename))
+    return (files[0].relative_to(ROOT), files[0].read_text()) if files else (filename, "")
+
+
+def fixture_fields(module, classname, method):
+    # Reuse the fixture's own arrange/act/assert text for older tests without a trace emitter.
+    path, source = kotlin_fixture(module, classname)
+    match = re.search(r"^    fun `?" + re.escape(method) + r"`?\(", source, re.M)
+    if not match:
+        return str(path), "Per fixture", method, "Assertions in " + classname
+    line = source.count("\n", 0, match.start()) + 1
+    body = re.split(r"^    }|^    @Test", source[match.end():], flags=re.M)[0]
+    lines = [s.partition("//")[0].strip() for s in body.splitlines() if s.strip()]
+    def extract(pattern, limit):
+        return "\n".join(dict.fromkeys(x[:160] for x in lines if re.search(pattern, x)))[:limit]
+    policy = extract(r"InterruptionConfig|[pP]olicy *=", 260) or f"{path}:{line}"
+    initial = extract(r"val (player|engine|state)|loadAndPlay|emitReady|initialState|withHarness", 280)
+    trigger = extract(r"\.(onEvent|report|requestEnter|requestRestore|focusLost|focusRegained|background|foreground|headphonesOut|headphonesIn)\(", 450)
+    expected = extract(r"assert|expected *=", 650)
+    return policy, initial or "See fixture setup", trigger or method, expected or f"{path}:{line}"
+
+
+def local(rows, folder, scenario):
+    plans = []
+    args = []
+    for layer, (module, task, defaults) in LOCAL.items():
+        filters = defaults
+        if scenario:
+            if scenario.startswith("matrix.") and layer == "studio":
+                filters = ["studio.PolicyMatrixTest.roundTripPreviewAndSession[" + scenario + "]"]
+            elif scenario.startswith(layer + "/"):
+                filters = [scenario.split("/", 1)[1]]
+            else:
+                continue
+        plans.append((layer, module, task))
+        args.append(f":{module}:{task}")
+        for pattern in filters:
+            args.extend(["--tests", pattern])
+    if not plans:
+        raise Blocked("Unknown local scenario prefix")
+    log = folder / "local-gradle.log"
+    status = gradle(args, log)
+    build = log.read_text()
+    for layer, module, task in plans:
+        task_path = f":{module}:{task}"
+        if not re.search(r"^> Task " + re.escape(task_path) + r"(?: UP-TO-DATE| FROM-CACHE| FAILED)?$", build, re.M):
+            raise Blocked(f"{task_path} did not execute. See {log.name}")
+        start = len(rows)
+        for file in sorted((ROOT / module / "build/test-results" / task).glob("TEST-*.xml")):
+            suite = ET.parse(file).getroot()
+            traces = {}
+            sequences = {}
+            for line in (suite.findtext("system-out") or "").splitlines():
+                if line.startswith("POLICY_CASE\t"):
+                    _, key, trace = line.split("\t", 2)
+                    traces[key] = trace
+                elif line.startswith("POLICY_SEQUENCE\t"):
+                    _, name, *values = line.split("\t")
+                    sequences.setdefault(name, []).append(values)
+            for case in suite.findall("testcase"):
+                name = re.sub(r"\[(jvm|android[^\]]*)\]$", "", case.attrib["name"], flags=re.I)
+                key = f"{layer}/{case.attrib['classname']}.{name}"
+                detail = next((case.find(tag) for tag in ("failure", "error", "skipped") if case.find(tag) is not None), None)
+                result = "PASS" if detail is None else ("BLOCKED" if detail.tag == "skipped" else "FAIL")
+                observation = "" if detail is None else (detail.text or detail.get("message") or detail.tag)[:3000]
+                matrix = re.fullmatch(r"roundTripPreviewAndSession\[(matrix\..+)\]", name)
+                if matrix:
+                    key = matrix[1]
+                    _, base, event, choice = key.split(".", 3)
+                    trace = traces.get(key, "")
+                    observed = "; ".join(re.findall(r"observed=(\[[^\]]*\])", trace))
+                    expected = "; ".join(re.findall(r"(host=\w+ systemResume=\w+ expected=\[[^\]]*\])", trace))
+                    fields = (f"{base} / {choice}", "Playing at 4200 ms", event + " begin → end",
+                              expected or "independent decision table", observation or observed)
+                    test_layer = "matrix · simulated"
+                else:
+                    if name in sequences:
+                        columns = ["\n".join(dict.fromkeys(column)) for column in zip(*sequences[name])]
+                        fields = (*columns[:4], observation or columns[4])
+                    else:
+                        fields = (*fixture_fields(module, case.attrib["classname"], name),
+                                  observation or "Fixture assertions passed")
+                    test_layer = layer + " · simulated"
+                if scenario is None or scenario == key:
+                    record(rows, key, *fields, test_layer, result)
+        if len(rows) == start:
+            raise Blocked(f"No matching JUnit result in {task_path} for {scenario or 'suite'}")
+    if status and not any(row["Result"] == "FAIL" for row in rows):
+        raise Blocked("Gradle failed. See local-gradle.log")
+
+
+def adb_path():
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if not sdk and (ROOT / "local.properties").exists():
+        sdk = next((line[8:] for line in (ROOT / "local.properties").read_text().splitlines()
+                    if line.startswith("sdk.dir=")), None)
+    return shutil.which("adb") or str(Path(sdk or "") / "platform-tools/adb")
+
+
+def instrument_results(output, rows, layer, include_assisted=False):
+    """Consume AndroidJUnitRunner status bundles, including assumptions and multi-line exceptions."""
+    fields = {}
+    current = None
+    trace = []
+    inventory = {}
+    count = 0
+    declared = None
+    spec = {}
+    for line in output.splitlines():
+        if line.startswith("INSTRUMENTATION_STATUS: "):
+            current, _, value = line[24:].partition("=")
+            fields[current] = value
+        elif line.startswith("INSTRUMENTATION_STATUS_CODE: "):
+            code = int(line.split(": ")[1])
+            if code == 1:
+                trace = []
+                spec = {}
+                declared = int(fields["numtests"])
+            elif code == 2:
+                if "assistedId" in fields:
+                    inventory[fields["assistedId"]] = fields.copy()
+                if "policyTrace" in fields:
+                    trace.append(fields["policyTrace"])
+                if "assistedId" not in fields:
+                    spec.update({k: fields[k] for k in ("policy", "initial", "trigger", "expected") if k in fields})
+            elif "test" in fields:
+                name = fields["test"]
+                result = {0: "PASS", -1: "FAIL", -2: "FAIL", -3: "BLOCKED", -4: "BLOCKED"}.get(code, "BLOCKED")
+                observation = "\n".join(trace + [fields.get("stack", "")[:2200]]).strip()
+                record(rows, "android/" + name, spec.get("policy", "Studio settings"), spec.get("initial", "Settings"),
+                       spec.get("trigger", name), spec.get("expected", "Assertions in AndroidPolicyTest"),
+                       observation or fields.get("stream", "").strip(), layer, result)
+                count += 1
+            fields = {}
+            current = None
+        elif current and not line.startswith("INSTRUMENTATION_"):
+            fields[current] += "\n" + line
+    if include_assisted:
+        for name, case in sorted(inventory.items()):
+            record(rows, "android/" + name, case["policy"], case["initial"], case["trigger"], case["expected"],
+                   "Opt in with --assisted", "assisted", "NOT RUN")
+    if not count or count != declared or "INSTRUMENTATION_CODE: -1" not in output:
+        raise Blocked(f"Instrumentation incomplete ({count}/{declared}). See instrumentation.log")
+
+
+def android(rows, folder, serial, scenario, assisted, metadata):
+    if not serial:
+        raise Blocked("Select an authorized device with --serial")
+    if scenario and not re.fullmatch(r"android/[A-Za-z][A-Za-z0-9_]*", scenario):
+        raise Blocked("Unknown Android scenario ID")
+    prefix = [adb_path(), "-s", serial]
+
+    def adb(*args):
+        result = run(prefix + list(args))
+        if result.returncode:
+            raise Blocked(result.stdout.strip())
+        return result.stdout.strip()
+
+    if adb("get-state") != "device":
+        raise Blocked("Device offline or unauthorized")
+    api = adb("shell", "getprop", "ro.build.version.sdk")
+    model = adb("shell", "getprop", "ro.product.model")
+    emulated = "1" in [adb("shell", "getprop", prop) for prop in ("ro.kernel.qemu", "ro.boot.qemu")]
+    layer = ("assisted " if assisted else "") + ("emulator" if emulated else "real device")
+    metadata.update(serial=serial, api=api, model=model, environment=layer)
+    if gradle([":studio:assembleDeviceTest"], folder / "android-gradle.log"):
+        raise Blocked("Could not build instrumentation APK. See android-gradle.log")
+    output = ROOT / "studio/build/outputs/apk/androidTest"
+    apk = json.loads((output / "output-metadata.json").read_text())
+    pkg = apk["applicationId"]
+    installed = adb("shell", "pm", "list", "packages", pkg).splitlines()
+    fresh = "package:" + pkg not in installed
+    previous = None
+    try:
+        response = adb("install", "-r", "-t", str(output / apk["elements"][0]["outputFile"]))
+        if "Success" not in response:
+            raise Blocked(response)
+        mode = adb("shell", "cmd", "appops", "get", pkg, "PICTURE_IN_PICTURE")
+        match = re.search(r"PICTURE_IN_PICTURE: (\w+)", mode)
+        if match:
+            previous = match[1]
+        elif "No operations" in mode:
+            previous = "default"
+        else:
+            raise Blocked("Unable to capture initial PiP app-op: " + mode)
+        args = ["shell", "am", "instrument", "-w", "-r"]
+        if scenario:
+            args += ["-e", "class", "studio.AndroidPolicyTest#" + scenario.split("/")[1]]
+        args += ["-e", "annotation" if assisted else "notAnnotation", "studio.Assisted"]
+        if assisted:
+            print("Assisted session: follow the selected scenario's physical steps in the runbook.", flush=True)
+        try:
+            result = run(prefix + args + [pkg + "/androidx.test.runner.AndroidJUnitRunner"],
+                         timeout=300, log=folder / "instrumentation.log")
+        except (Blocked, KeyboardInterrupt):
+            adb("shell", "am", "force-stop", pkg)
+            raise
+        instrument_results(result.stdout, rows, layer, include_assisted=not assisted and not scenario)
+        if result.returncode or (scenario and not any(r["Scenario ID"] == scenario for r in rows)):
+            raise Blocked("Selected instrumentation scenario did not finish")
+    finally:
+        try:
+            if previous:
+                adb("shell", "cmd", "appops", "set", pkg, "PICTURE_IN_PICTURE", previous)
+        finally:
+            if fresh:
+                adb("uninstall", pkg)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["local", "android", "all"])
+    parser.add_argument("--serial")
+    parser.add_argument("--scenario", help="Exact Scenario ID from a previous report")
+    parser.add_argument("--assisted", action="store_true", help="Run physical-interaction Android scenarios only")
+    options = parser.parse_args()
+    folder = ROOT / "build/reports/playback-policy" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    folder.mkdir(parents=True)
+    rows = []
+    metadata = {"mode": options.mode}
+    for group in ("local", "android"):
+        if options.mode not in (group, "all"):
+            continue
+        if options.mode == "all" and options.scenario and options.scenario.startswith("android/") != (group == "android"):
+            continue
+        try:
+            if group == "local":
+                local(rows, folder, options.scenario)
+            else:
+                android(rows, folder, options.serial, options.scenario, options.assisted, metadata)
+        except (Blocked, ValueError, OSError, ET.ParseError, KeyboardInterrupt) as error:
+            record(rows, options.scenario or group + "/setup", "—", "—", group, "Suite completes",
+                   str(error) or "Interrupted", group, "BLOCKED")
+    counts = Counter((r["Test layer"], r["Result"]) for r in rows)
+    summary = "\n".join(f"{layer}: {count} {result}" for (layer, result), count in sorted(counts.items()))
+    (folder / "results.json").write_text(json.dumps({"run": metadata, "cases": rows}, indent=2))
+    with (folder / "index.html").open("w") as f:
+        f.write('<!doctype html><meta charset="utf-8"><title>KPlayer playback policy tests</title>'
+                '<style>body{font:14px system-ui}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.4em;'
+                'vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}tr.FAIL,tr.BLOCKED{background:#ffdfce}</style>')
+        f.write("<h1>Playback policy tests</h1><pre>" + escape(str(metadata) + "\n" + summary) + "</pre>")
+        f.write("<table><tr>" + "".join("<th>" + c + "</th>" for c in COLUMNS) + "</tr>")
+        for row in sorted(rows, key=lambda r: r["Result"] == "PASS"):
+            f.write('<tr class="' + row["Result"] + '">' + "".join("<td>" + escape(row[c]) + "</td>" for c in COLUMNS) + "</tr>\n")
+        f.write("</table>")
+    print(summary)
+    problems = [row for row in rows if row["Result"] in ("FAIL", "BLOCKED")]
+    for row in problems[:5]:
+        error_line = next((line for line in row["Observed"].splitlines()
+                           if "Exception" in line or "AssertionError" in line), None)
+        print(row["Result"], row["Scenario ID"], (error_line or row["Observed"])[:400])
+    if len(problems) > 5:
+        print(f"{len(problems) - 5} additional failures or blockers in the report.")
+    print("Report:", folder / "index.html")
+    return int(not rows or bool(problems))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

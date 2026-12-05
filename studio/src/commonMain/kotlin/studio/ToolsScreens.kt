@@ -28,9 +28,8 @@ internal enum class Demo(
     modifier: Modifier = Modifier,
 ) {
     var demo by rememberSaveable { mutableStateOf(value = Demo.Lifecycle) }
-    var item by remember { mutableStateOf(value = Catalog.ridge) }
+    var item by remember { mutableStateOf(value = Catalog.trailer) }
     var layout by rememberSaveable { mutableStateOf(value = prefs.layout) }
-    var policy by rememberSaveable { mutableStateOf(value = prefs.policy) }
     val custom = remember {
         val url = Catalog.book.sources.first() as MediaSource.Url
         Catalog.book.copy(id = "custom-chapter", title = "Custom URL source", parts = emptyList(),
@@ -44,7 +43,6 @@ internal enum class Demo(
     }
     val archived by playback.lastDemo.collectAsStateWithLifecycle()
     val session = active?.takeIf { it.demo }
-    DisposableEffect(key1 = playback) { onDispose { if (playback.active.value?.demo == true) playback.release() } }
     PageColumn(modifier = modifier) {
         Meta(text = "DEVELOPER TOOLS", accent = true)
         Title(text = "Playground", display = true)
@@ -52,9 +50,9 @@ internal enum class Demo(
         StudioDivider()
         Title(text = demo.title)
         when (demo) {
-            Demo.Lifecycle -> Muted(text = "Load the twelve-second ridge film. Let it finish to observe completion, or seek near the end.")
+            Demo.Lifecycle -> Muted(text = "Load the Big Buck Bunny trailer. Let it finish to observe completion, or seek near the end.")
             Demo.Interruptions -> {
-                Choices(labels = Catalog.policies.keys.toList(), current = policy, choose = { policy = it; session?.setPolicy(name = it) })
+                Meta(text = prefs.playbackPolicy.base.name)
                 Muted(text = "Start playback, switch to another app and return. On a phone, try a call or disconnect headphones. Compare the observed pause and resume events.")
             }
             Demo.Sources -> {
@@ -63,18 +61,18 @@ internal enum class Demo(
                 Action(label = "Choose device file", onClick = { picker.launch() })
                 if (item !in choices) Muted(text = item.title)
             }
-            Demo.Errors -> Muted(text = "Load a deliberately missing media file and inspect the backend failure. Recover by loading the bundled film.")
+            Demo.Errors -> Muted(text = "Load a deliberately missing media file and inspect the backend failure. Recover by loading the Big Buck Bunny trailer.")
             Demo.Appearance -> Choices(labels = StudioControlLayout.entries.map { it.name }, current = layout.name, choose = { layout = StudioControlLayout.valueOf(value = it) })
         }
         val target = when (demo) {
             Demo.Errors -> Catalog.ridge.copy(id = "missing", title = "Missing local media", bundled = null,
                 sources = listOf(element = kplayer.core.state.MediaSource.FilePath(path = "/kplayer-studio/missing-example.mp4")))
             Demo.Sources -> item
-            else -> Catalog.ridge
+            else -> Catalog.trailer
         }
         if (active != null && !active.demo) Muted(text = "Starting this demo ends the current media session.")
         Action(label = if (active != null && !active.demo) "End current session and load demo" else "Load demo",
-            onClick = { playback.load(item = target, demo = true, replace = true, policy = policy) }, primary = true)
+            onClick = { playback.load(item = target, demo = true, replace = true) }, primary = true)
         if (session != null) {
             val s by session.state.collectAsStateWithLifecycle()
             Title(text = s.media.title)
@@ -86,7 +84,7 @@ internal enum class Demo(
                 Action(label = "Stop", onClick = { playback.stop(h = session) }, enabled = s.canSeek || s.playing)
                 Action(label = "Release", onClick = playback::release)
                 Action(label = "Inspect events", onClick = inspect)
-                if (demo == Demo.Errors) Action(label = "Load working source", onClick = { playback.load(item = Catalog.ridge, demo = true, replace = true, policy = policy) })
+                if (demo == Demo.Errors) Action(label = "Load working source", onClick = { playback.load(item = Catalog.trailer, demo = true, replace = true) })
             }
         }
         if (session == null) {
@@ -100,11 +98,7 @@ internal enum class Demo(
         Meta(text = "KOTLIN")
         val code = when (demo) {
             Demo.Lifecycle -> "player.load(source)\nplayer.pause()\nplayer.play()\nplayer.seekTo(8_000L)\nplayer.stop()\nplayer.release()"
-            Demo.Interruptions -> when (policy) {
-                "StrictManualResume" -> "policy.value = InterruptionConfig.StrictManualResume"
-                "AutoResuming" -> "policy.value = InterruptionConfig.AutoPlay"
-                else -> "policy.value = InterruptionConfig(\n    backgroundPolicy = BackgroundPolicy.${policy}\n)"
-            }
+            Demo.Interruptions -> prefs.playbackPolicy.kotlin()
             Demo.Sources -> "val source = " + when {
                 target.bundled != null -> "bundledSource(\"${target.bundled}\")"
                 target.sources.firstOrNull() is MediaSource.Custom -> "MediaSource.Custom(\"https\", chapterUrl)"
@@ -156,17 +150,7 @@ internal enum class Demo(
         StudioMediaSection(header = { Title(text = "Playback preferences") }, supporting = { Muted(text = "Starting speed for newly opened items.") }) {
             StudioPlaybackSpeedSelector(value = prefs.speed, options = Catalog.speeds, onSelect = { change(prefs.copy(speed = it)) })
         }
-        StudioMediaSection(header = { Title(text = "Default interruption policy") }) {
-            StudioPolicySelector(options = Catalog.policies.keys.toList(), selected = prefs.policy, onSelect = { change(prefs.copy(policy = it)) }, title = { it }, description = {
-                when (it) {
-                    "StrictManualResume" -> "Manual resume"
-                    "AutoResuming" -> "Automatic resume"
-                    "PauseAndRestore" -> "Restore the prior state"
-                    "PauseAndStayPaused" -> "Remain paused"
-                    else -> "Preserve the current state"
-                }
-            })
-        }
+        PlaybackPolicyEditor(policy = prefs.playbackPolicy, change = { change(prefs.copy(playbackPolicy = it)) })
         StudioDivider()
         Title(text = "Diagnostics")
         Choices(labels = listOf("Show playback events", "Hide playback events"), current = if (prefs.showEvents) "Show playback events" else "Hide playback events",

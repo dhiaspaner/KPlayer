@@ -12,6 +12,9 @@ kotlin {
     androidLibrary {
         namespace = "studio.designsystem"
         androidResources.enable = true
+        withDeviceTestBuilder {}.configure {
+            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        }
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
     }
@@ -34,12 +37,19 @@ kotlin {
             api(dependencyNotation = libs.compose.foundation)
             implementation(dependencyNotation = libs.compose.ui.tooling.preview)
         }
+        getByName("androidDeviceTest").dependencies {
+            implementation(dependencyNotation = "androidx.test:runner:1.7.0")
+            implementation(dependencyNotation = "androidx.test.ext:junit:1.3.0")
+        }
         androidMain.dependencies {
             implementation(dependencyNotation = libs.compose.ui.tooling)
             implementation(dependencyNotation = libs.androidx.activity.compose)
         }
         jvmMain.dependencies { implementation(dependencyNotation = compose.desktop.currentOs) }
-        jvmTest.dependencies { implementation(dependencyNotation = libs.compose.ui.test.junit4) }
+        jvmTest.dependencies {
+            implementation(dependencyNotation = libs.compose.ui.test.junit4)
+            implementation(dependencyNotation = libs.kotlin.coroutines.test)
+        }
         commonTest.dependencies { implementation(dependencyNotation = libs.kotlin.test) }
     }
 }

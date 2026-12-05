@@ -28,6 +28,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+// Inline and floating windows share the decoder. Surface effects run on the UI thread.
+private val frameConsumers = mutableMapOf<VideoFrameSource, Int>()
+
 /**
  * Draws decoded frames as ordinary Compose content.
  *
@@ -60,7 +63,9 @@ internal fun ComposeVideoFrameSurface(
     // wants pixels is the thing that turns it on — and turns it off again on
     // dispose, so switching back to DIRECT or leaving the screen stops the copy.
     DisposableEffect(key1 = frameSource) {
-        frameSource.setFrameOutputEnabled(enabled = true)
+        val consumers = frameConsumers.getOrElse(key = frameSource) { 0 }
+        frameConsumers[frameSource] = consumers + 1
+        if (consumers == 0) frameSource.setFrameOutputEnabled(enabled = true)
         // Published so a diagnostics panel can tell "nobody asked for frames" from
         // "frames were asked for and none came" — see VideoFrameDiagnostics. The
         // log line is the same fact for a run with no panel on screen: a black
@@ -68,6 +73,12 @@ internal fun ComposeVideoFrameSurface(
         VideoFrameRenderReports.update(source = frameSource) { it.copy(outputEnabled = true) }
         logFrames(message = "output enabled by the drawn surface")
         onDispose {
+            val remaining = frameConsumers.getValue(key = frameSource) - 1
+            if (remaining > 0) {
+                frameConsumers[frameSource] = remaining
+                return@onDispose
+            }
+            frameConsumers.remove(key = frameSource)
             frameSource.setFrameOutputEnabled(enabled = false)
             VideoFrameRenderReports.forget(source = frameSource)
             logFrames(message = "output disabled — surface left the composition")

@@ -56,6 +56,7 @@ internal actual fun PlatformVideoSurface(
     // SurfaceView and TextureView are different views, not a mode on one view,
     // so changing the type has to rebuild the hierarchy. key() does that; an
     // update() branch could not.
+    val reportBounds = LocalVideoBounds.current
     key(config.renderMode) {
         AndroidView(
             modifier = surfaceModifier,
@@ -65,6 +66,7 @@ internal actual fun PlatformVideoSurface(
             update = { host ->
                 // AndroidView may hand back a detached instance it reused.
                 host.attach(backend = backend)
+                host.reportBounds = reportBounds
                 host.apply(config = config)
             },
             onRelease = { host ->
@@ -104,6 +106,19 @@ private class VideoSurfaceHost(
     private val videoView: View = when (renderMode) {
         VideoRenderMode.DIRECT -> SurfaceView(context)
         VideoRenderMode.TEXTURE -> TextureView(context)
+    }
+
+    var reportBounds: (android.graphics.Rect) -> Unit = {}
+    override fun onLayout(
+        changed: Boolean,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+    ) {
+        super.onLayout(changed, left, top, right, bottom)
+        val bounds = android.graphics.Rect()
+        if (videoView.getGlobalVisibleRect(bounds)) reportBounds(bounds)
     }
 
     private val subtitleView = SubtitleView(context)

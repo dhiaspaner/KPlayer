@@ -28,6 +28,16 @@ class FakeAudioSession : AudioSession {
 
     override fun reacquire(): Boolean = grantOwnership
 
+    val interruptionCollectors: Int get() = _interruptions.subscriptionCount.value
+    var disposeFailure: Throwable? = null
+    var disposeCalls = 0
+        private set
+
+    override fun dispose() {
+        disposeCalls++
+        disposeFailure?.let { throw it }
+    }
+
     override fun release() = Unit
 
     suspend fun emitInterruption(

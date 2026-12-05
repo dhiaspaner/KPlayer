@@ -131,6 +131,7 @@ kotlin {
         }
 
         androidMain.dependencies {
+            implementation(dependencyNotation = libs.androidx.activity.compose)
             // PlayerView + AspectRatioFrameLayout for the render surface.
             implementation(dependencyNotation = libs.media3.ui)
             implementation(dependencyNotation = libs.media3.exoplayer)

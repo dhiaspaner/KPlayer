@@ -1,5 +1,9 @@
 package studio
 
+import kplayer.videoplayer.pictureInPicture
+import kplayer.ui.PictureInPictureHost
+import kplayer.engine.*
+import kotlinx.coroutines.launch
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -89,6 +93,11 @@ internal data class Location(
 ) {
     var stack by remember { mutableStateOf(value = listOf(element = initial)) }
     val page = stack.last()
+    DisposableEffect(key1 = playback, key2 = page.destination) {
+        onDispose {
+            if (page.destination == Destination.Playground && playback.active.value?.demo == true) playback.release()
+        }
+    }
     val routes = rememberSaveableStateHolder()
     val current by playback.active.collectAsStateWithLifecycle()
     val archivedDemo by playback.lastDemo.collectAsStateWithLifecycle()
@@ -135,75 +144,112 @@ internal data class Location(
         inspecting = false
         stack = stack + Location(destination = page.destination, player = true)
     }
-    val immersive = full || inPip
-    StudioViews(initial = initialView, fullscreen = immersive) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().background(color = StudioTheme.colors.background).onPreviewKeyEvent {
-            if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && (inspecting || full || stack.size > 1)) { back(); true } else false
-        }) {
-            val rail = maxWidth >= 760.dp
-            val narrowRail = maxWidth < 1040.dp
-            val sideInspector = maxWidth >= 1060.dp
-            val inspect: @Composable (Modifier) -> Unit = { bounds ->
-                if (inspected != null) {
-                    val policy by inspected.policyName.collectAsStateWithLifecycle()
-                    val s by inspected.state.collectAsStateWithLifecycle()
-                    val events by inspected.events.collectAsStateWithLifecycle()
-                    InspectorScreen(s = s, prefs = prefs.copy(policy = policy), events = events, view = inspector, onChange = { inspector = it }, close = { inspecting = false },
-                        copy = { clipboard.setText(annotatedString = AnnotatedString(text = it)) }, clear = { inspected.events.value = emptyList() }, modifier = bounds)
-                }
-            }
-            Row {
-                if (rail && !immersive) Sidebar(selected = page.destination, narrow = narrowRail, select = ::navigate)
-                Column(modifier = Modifier.weight(weight = 1f).fillMaxHeight()) {
-                    Row(modifier = Modifier.weight(weight = 1f)) {
-                        val route = "${page.destination}/${if (page.player) "player/${session?.item?.id}" else page.details?.id ?: "browse"}"
-                        key(route) { routes.SaveableStateProvider(key = route) {
-                            MotionEntry(modifier = Modifier.weight(weight = 1f).fillMaxHeight(), rise = page.player) {
-                                val bounds = Modifier.fillMaxSize()
-                                when {
-                                    page.player && session != null -> {
-                                        val s by session.state.collectAsStateWithLifecycle()
-                                        val act: (PlayerAction) -> Unit = { playback.action(h = session, action = it) }
-                                        if (inPip && !s.media.kind.audio) VideoSurface(handle = session)
-                                        else if (s.media.kind.audio) AudioScreen(s = s, act = act, onInspector = { inspecting = !inspecting }, minimize = { navigate(dest = page.destination) }, modifier = bounds)
-                                        else VideoScreen(s = s, act = act, layout = prefs.layout, fullscreen = full, onFullscreen = { fullscreen(value = !full) }, onInspector = { inspecting = !inspecting },
-                                            minimize = { navigate(dest = page.destination) }, modifier = bounds, onPip = onPip) { VideoSurface(handle = session) }
-                                    }
-                                    page.details != null -> {
-                                        val item = page.details
-                                        DetailsScreen(item = item, saved = item in saved, position = positions[item] ?: 0L, related = Catalog.items.filter { it != item }.take(n = 3),
-                                            onPlay = { play(item = item, part = it) }, onSave = { library.toggleSaved(item = item) }, onDetails = ::details, back = ::back, modifier = bounds, resumePart = library.part(item = item))
-                                    }
-                                    page.destination == Destination.Discover -> DiscoverScreen(catalog = Catalog.items.filter { !it.hls || supportsHls },
-                                        watching = history.filter { !it.kind.audio && (positions[it] ?: 0L) > 0 }, positions = positions, onDetails = ::details, onPlay = { play(item = it, part = library.part(item = it)) }, modifier = bounds)
-                                    page.destination == Destination.Library -> LibraryScreen(view = filters, onChange = { filters = it }, history = history, saved = saved, local = local,
-                                        urls = urls, positions = positions, onAdd = { item, isLocal ->
-                                            if (isLocal) { playback.own(source = item.sources.first()); local = (local + item).distinct() }
-                                            else urls = (urls + item).distinct()
-                                        }, onDetails = ::details, modifier = bounds)
-                                    page.destination == Destination.Playground -> PlaygroundScreen(playback = playback, active = session, prefs = prefs, inspect = { inspecting = true }, modifier = bounds)
-                                    else -> SettingsScreen(prefs = prefs, change = playback::preferences, session = session, act = playback::action, modifier = bounds)
-                                }
-                            }
-                        } }
-                        val duration = StudioTheme.motion.transitionMillis
-                        AnimatedVisibility(visible = inspecting && inspected != null && sideInspector && !inPip, enter = fadeIn(animationSpec = tween(durationMillis = duration)), exit = fadeOut(animationSpec = tween(durationMillis = duration))) {
-                            inspect(Modifier.width(width = 370.dp).fillMaxHeight())
-                        }
-                        if (!sideInspector && !inPip) PreviewDialog(visible = inspecting && inspected != null, dismiss = { inspecting = false }, sheet = true) { inspect(Modifier.fillMaxSize()) }
+    val engine = session?.engine?.collectAsState()?.value?.takeIf { !session.item.kind.audio }
+    val controller = engine?.pictureInPicture
+    val pip = controller?.state?.collectAsState()?.value
+    val scope = rememberCoroutineScope()
+    val pipAction: (() -> Unit)? = when {
+        controller == null -> null
+        pip?.canRequestEnter == true -> { ->
+            if (onPip == null) scope.launch { controller.requestEnter() } else onPip()
+            Unit
+        }
+        pip?.canOpenSettings == true -> controller::openSettings
+        else -> null
+    }
+    val presenting = pip != null && pip.presentation != VideoPresentation.Inline
+    val systemPip = inPip || presenting && pip?.presentsWholeActivity == true
+    val immersive = full || systemPip
+    val shell: @Composable () -> Unit = {
+        StudioViews(initial = initialView, fullscreen = immersive) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize().background(color = StudioTheme.colors.background).onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && (inspecting || full || stack.size > 1)) { back(); true } else false
+            }) {
+                val rail = maxWidth >= 760.dp
+                val narrowRail = maxWidth < 1040.dp
+                val sideInspector = maxWidth >= 1060.dp
+                val inspect: @Composable (Modifier) -> Unit = { bounds ->
+                    if (inspected != null) {
+                        val s by inspected.state.collectAsStateWithLifecycle()
+                        val events by inspected.events.collectAsStateWithLifecycle()
+                        InspectorScreen(s = s, prefs = prefs, events = events, view = inspector, onChange = { inspector = it }, close = { inspecting = false },
+                            copy = { clipboard.setText(annotatedString = AnnotatedString(text = it)) }, clear = { inspected.events.value = emptyList() }, modifier = bounds)
                     }
-                    if (session != null && !session.demo && !page.player) MiniSession(handle = session, toggle = { playback.action(h = session, action = PlayerAction.Toggle) },
-                        expand = { inspecting = false; stack = stack + Location(destination = page.destination, player = true) }, dismiss = { inspecting = false; playback.release() })
-                    if (!rail && !immersive) {
-                        StudioDivider()
-                        Row(modifier = Modifier.fillMaxWidth().background(color = StudioTheme.colors.surface).selectableGroup()) {
-                            Destination.entries.forEach { NavItem(dest = it, active = it == page.destination, bottom = true, iconOnly = false, click = { navigate(dest = it) }, modifier = Modifier.weight(weight = 1f)) }
+                }
+                Row {
+                    if (rail && !immersive) Sidebar(selected = page.destination, narrow = narrowRail, select = ::navigate)
+                    Column(modifier = Modifier.weight(weight = 1f).fillMaxHeight()) {
+                        Row(modifier = Modifier.weight(weight = 1f)) {
+                            val route = "${page.destination}/${if (page.player) "player/${session?.item?.id}" else page.details?.id ?: "browse"}"
+                            key(route) { routes.SaveableStateProvider(key = route) {
+                                MotionEntry(modifier = Modifier.weight(weight = 1f).fillMaxHeight(), rise = page.player) {
+                                    val bounds = Modifier.fillMaxSize()
+                                    when {
+                                        systemPip && session != null -> VideoSurface(handle = session)
+                                        page.player && session != null -> {
+                                            val s by session.state.collectAsStateWithLifecycle()
+                                            val act: (PlayerAction) -> Unit = { playback.action(h = session, action = it) }
+                                            if (s.media.kind.audio) AudioScreen(s = s, act = act, onInspector = { inspecting = !inspecting }, minimize = { navigate(dest = page.destination) }, modifier = bounds)
+                                            else VideoScreen(s = s, act = act, layout = prefs.layout, fullscreen = full, onFullscreen = { fullscreen(value = !full) }, onInspector = { inspecting = !inspecting },
+                                                minimize = { navigate(dest = page.destination) }, modifier = bounds,
+                                                pipLabel = when {
+                                                    pip?.canOpenSettings == true -> "PiP settings"
+                                                    pip?.kind == PictureInPictureKind.FloatingWindow -> "Floating mini-player"
+                                                    else -> "Picture in picture"
+                                                },
+                                                onPip = pipAction,
+                                            ) { VideoSurface(handle = session) }
+                                        }
+                                        page.details != null -> {
+                                            val item = page.details
+                                            DetailsScreen(item = item, saved = item in saved, position = positions[item] ?: 0L, related = Catalog.items.filter { it != item }.take(n = 3),
+                                                onPlay = { play(item = item, part = it) }, onSave = { library.toggleSaved(item = item) }, onDetails = ::details, back = ::back, modifier = bounds, resumePart = library.part(item = item))
+                                        }
+                                        page.destination == Destination.Discover -> DiscoverScreen(catalog = Catalog.items.filter { !it.hls || supportsHls },
+                                            watching = history.filter { !it.kind.audio && (positions[it] ?: 0L) > 0 }, positions = positions, onDetails = ::details, onPlay = { play(item = it, part = library.part(item = it)) }, modifier = bounds)
+                                        page.destination == Destination.Library -> LibraryScreen(view = filters, onChange = { filters = it }, history = history, saved = saved, local = local,
+                                            urls = urls, positions = positions, onAdd = { item, isLocal ->
+                                                if (isLocal) { playback.own(source = item.sources.first()); local = (local + item).distinct() }
+                                                else urls = (urls + item).distinct()
+                                            }, onDetails = ::details, modifier = bounds)
+                                        page.destination == Destination.Playground -> PlaygroundScreen(playback = playback, active = session, prefs = prefs, inspect = { inspecting = true }, modifier = bounds)
+                                        else -> SettingsScreen(prefs = prefs, change = playback::preferences, session = session, act = playback::action, modifier = bounds)
+                                    }
+                                }
+                            } }
+                            val duration = StudioTheme.motion.transitionMillis
+                            AnimatedVisibility(visible = inspecting && inspected != null && sideInspector && !systemPip, enter = fadeIn(animationSpec = tween(durationMillis = duration)), exit = fadeOut(animationSpec = tween(durationMillis = duration))) {
+                                inspect(Modifier.width(width = 370.dp).fillMaxHeight())
+                            }
+                            if (!sideInspector && !systemPip) PreviewDialog(visible = inspecting && inspected != null, dismiss = { inspecting = false }, sheet = true) { inspect(Modifier.fillMaxSize()) }
+                        }
+                        if (session != null && !session.demo && !page.player && !systemPip) MiniSession(handle = session, toggle = { playback.action(h = session, action = PlayerAction.Toggle) },
+                            expand = { inspecting = false; stack = stack + Location(destination = page.destination, player = true) }, dismiss = { inspecting = false; playback.release() })
+                        if (!rail && !immersive) {
+                            StudioDivider()
+                            Row(modifier = Modifier.fillMaxWidth().background(color = StudioTheme.colors.surface).selectableGroup()) {
+                                Destination.entries.forEach { NavItem(dest = it, active = it == page.destination, bottom = true, iconOnly = false, click = { navigate(dest = it) }, modifier = Modifier.weight(weight = 1f)) }
+                            }
                         }
                     }
                 }
             }
         }
     }
+    // Binding a new host must preserve the current route's composition (including demo selection).
+    val latestShell by rememberUpdatedState(newValue = shell)
+    val routeContent = remember { movableContentOf { latestShell() } }
+    if (engine != null) PictureInPictureHost(
+        player = engine,
+        restore = { done ->
+            if (!page.player && session?.demo != true) stack = stack + Location(destination = page.destination, player = true)
+            scope.launch {
+                withFrameNanos { }
+                done(playback.active.value === session)
+            }
+        },
+        content = routeContent,
+    ) else routeContent()
 }
 
 @Composable internal fun VideoSurface(
@@ -222,7 +268,7 @@ internal data class Location(
     dismiss: () -> Unit,
 ) {
     val s by handle.state.collectAsStateWithLifecycle()
-    StudioMiniPlayer(artwork = { SessionArt(item = s.media) }, title = { StudioText(text = s.media.title, style = StudioTextDefaults.labelStyle(), maxLines = 2) },
+    StudioMiniPlayer(artwork = { if (s.media.kind.audio) SessionArt(item = s.media) else VideoSurface(handle = handle) }, title = { StudioText(text = s.media.title, style = StudioTextDefaults.labelStyle(), maxLines = 2) },
         subtitle = { StudioText(text = s.failureDetail ?: s.media.maker, style = StudioTextDefaults.monoStyle(), maxLines = 1) }, playing = s.playing, onPlayPause = toggle, onExpand = expand,
         progress = if (s.duration > 0 && !s.live) s.position.toFloat() / s.duration else null,
         onDismiss = dismiss, playEnabled = s.canToggle, expandLabel = "Open player")

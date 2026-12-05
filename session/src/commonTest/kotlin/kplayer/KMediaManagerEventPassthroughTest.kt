@@ -1,14 +1,21 @@
 package kplayer
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kplayer.engine.*
+import kplayer.interruption.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kplayer.core.audio.AudioInterruption
 import kplayer.core.audio.AudioSessionConfig
 import kplayer.core.audio.AudioSessionMode
 import kplayer.engine.AudioSessionCoordinator
@@ -17,6 +24,7 @@ import kplayer.core.event.PlaybackEvent
 import kplayer.interruption.DefaultPlaybackInterruptionHandler
 import kplayer.interruption.InterruptionConfig
 import kplayer.core.player.EngineMediaPlayer
+import kplayer.core.state.eligibleForVideoPresentation
 import kplayer.core.state.MediaSource
 import kplayer.core.state.PlaybackError
 import kotlin.test.Test
@@ -235,16 +243,14 @@ class KMediaManagerEventPassthroughTest {
     fun interruptionChainRespectsExplicitPauseDuringPreparation() = runTest {
         withHarness { h ->
             h.manager.load(source = source)
-            h.manager.playbackInterruptionHandler.onEvent(
-                event = kplayer.interruption.InterruptionEvent.Began(cause = kplayer.interruption.InterruptionCause.AudioFocusLoss))
+            h.session.emitInterruption(interruption = AudioInterruption.Began)
             h.drain()
             h.engine.emitReady(durationMs = 300)
             h.drain()
             assertTrue(actual = h.manager.state.value.details.suppressed)
             assertTrue(actual = h.manager.state.value.playWhenReady)
             h.manager.player.pause() // the installed policy also covers access through the backend
-            h.manager.playbackInterruptionHandler.onEvent(
-                event = kplayer.interruption.InterruptionEvent.Ended(cause = kplayer.interruption.InterruptionCause.AudioFocusLoss))
+            h.session.emitInterruption(interruption = AudioInterruption.Ended(systemAllowsResume = true))
             h.drain()
             assertEquals(expected = false, actual = h.manager.state.value.playWhenReady)
             assertEquals(expected = false, actual = h.manager.state.value.details.suppressed)
@@ -282,6 +288,436 @@ class KMediaManagerEventPassthroughTest {
             h.manager.playbackInterruptionHandler.onEvent(event = kplayer.interruption.InterruptionEvent.DuckEnded)
             h.drain()
             assertEquals(expected = 0.6f, actual = h.manager.state.value.volume)
+        }
+    }
+
+    private val pipConfig = InterruptionConfig.StrictManualResume.copy(videoPolicy = videoPlaybackPolicy {
+        on(event = AppVisibility.Backgrounded, whenPlaying = true) {
+            playback(decision = PlaybackDecision.Continue)
+            presentation(decision = PresentationDecision.EnterPictureInPicture)
+            ifPresentationUnavailable {
+                playback(decision = PlaybackDecision.Pause)
+                recovery(decision = ResumePolicy.Never)
+            }
+        }
+    })
+
+    private val capabilities = PictureInPictureState(
+        kind = PictureInPictureKind.System,
+        available = true,
+        canEnter = true,
+        canRestore = true,
+    )
+
+    @Test
+    fun presentationKeepsPendingAndLatestPlaybackIntent() = runTest {
+        withHarness(config = pipConfig) { h ->
+            val controller = h.manager.pictureInPicture
+            var transitions = 0
+            val host = controller.bind(capabilities = capabilities, transition = { transitions++; true })
+            h.manager.load(source = source)
+            h.manager.play()
+            h.drain()
+            val before = h.engine.calls.toList()
+            val first = async { controller.requestEnter() }
+            val duplicate = async { controller.requestEnter() }
+            h.drain()
+            assertEquals(expected = 1, actual = transitions)
+            host.report(presentation = VideoPresentation.Active)
+            h.drain()
+            assertEquals(expected = PictureInPictureResult.Completed, actual = first.await())
+            assertEquals(expected = first.await(), actual = duplicate.await())
+            assertTrue(actual = h.manager.state.value.playWhenReady)
+            assertEquals(expected = before, actual = h.engine.calls)
+
+            h.engine.emitReady(durationMs = 2000)
+            h.engine.emitPlaying(isPlaying = true)
+            h.drain()
+            h.manager.seekTo(positionMs = 640)
+            h.manager.setPlaybackSpeed(speed = 1.5f)
+            h.manager.pause()
+            h.engine.emitPlaying(isPlaying = false)
+            h.drain()
+            val paused = h.manager.state.value
+            val restoring = async { controller.requestRestore() }
+            h.drain()
+            host.report(presentation = VideoPresentation.Inline)
+            h.drain()
+            assertEquals(expected = PictureInPictureResult.Completed, actual = restoring.await())
+            assertEquals(expected = paused, actual = h.manager.state.value)
+            assertEquals(expected = source, actual = paused.source)
+            assertEquals(expected = 640L, actual = paused.positionMs)
+            assertEquals(expected = false, actual = paused.playWhenReady)
+            h.manager.playbackInterruptionHandler.onEvent(event = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded))
+            h.drain()
+            assertEquals(expected = 2, actual = transitions)
+        }
+    }
+
+    @Test
+    fun playingVideoRestoresWithThePauseMadeInPictureInPicture() = runTest {
+        withHarness(config = pipConfig) { h ->
+            val controller = h.manager.pictureInPicture
+            val host = controller.bind(capabilities = capabilities, transition = { true })
+            h.manager.load(source = source)
+            h.drain()
+            h.engine.emitReady(durationMs = 8000)
+            h.engine.emitPlaying(isPlaying = true)
+            h.drain()
+            h.manager.seekTo(positionMs = 2500)
+            h.manager.setPlaybackSpeed(speed = 1.5f)
+            h.drain()
+            val playing = h.manager.state.value
+            val entered = async { controller.requestEnter() }
+            h.drain()
+            host.report(presentation = VideoPresentation.Active)
+            h.drain()
+            assertEquals(expected = PictureInPictureResult.Completed, actual = entered.await())
+            assertEquals(expected = playing, actual = h.manager.state.value)
+            h.manager.pause()
+            h.engine.emitPlaying(isPlaying = false)
+            h.drain()
+            val playCount = h.engine.calls.count { it == "play" }
+            val restored = async { controller.requestRestore() }
+            h.drain()
+            host.report(presentation = VideoPresentation.Inline)
+            h.drain()
+            assertEquals(expected = PictureInPictureResult.Completed, actual = restored.await())
+            assertEquals(expected = PictureInPictureExit.Restored, actual = controller.state.value.lastExit)
+            val inline = h.manager.state.value
+            assertEquals(expected = false, actual = inline.playWhenReady)
+            assertEquals(expected = playing.source, actual = inline.source)
+            assertEquals(expected = 2500L, actual = inline.positionMs)
+            assertEquals(expected = 1.5f, actual = inline.playbackSpeed)
+            assertEquals(expected = playCount, actual = h.engine.calls.count { it == "play" })
+            host.report(presentation = VideoPresentation.Active)
+            host.report(presentation = VideoPresentation.Inline)
+            h.drain()
+            assertEquals(expected = PictureInPictureExit.Unknown, actual = controller.state.value.lastExit)
+        }
+    }
+
+    @Test
+    fun backgroundFailureHonorsVisibilityAndInterruptionOrdering() = runTest {
+        val background = InterruptionCause.AppBackgrounded
+        for (failureFirst in listOf(true, false)) {
+            for (foreground in listOf(true, false)) withHarness(config = pipConfig) { h ->
+                val controller = h.manager.pictureInPicture
+                val host = controller.bind(capabilities = capabilities, transition = { true })
+                h.manager.load(source = source)
+                h.drain()
+                h.engine.emitReady(durationMs = 2000)
+                h.engine.emitPlaying(isPlaying = true)
+                h.drain()
+                val request = async { controller.requestEnter() }
+                h.drain()
+                if (failureFirst) host.failure()
+                h.manager.playbackInterruptionHandler.onEvent(event = InterruptionEvent.Began(cause = background))
+                if (foreground) h.manager.playbackInterruptionHandler.onEvent(event = InterruptionEvent.Ended(cause = background))
+                if (!failureFirst) host.failure()
+                h.drain()
+                assertEquals(expected = PictureInPictureResult.Failed, actual = request.await())
+                val pauses = if (failureFirst || !foreground) 1 else 0
+                assertEquals(expected = pauses, actual = h.engine.calls.count { it == "pause" })
+            }
+        }
+    }
+
+    @Test
+    fun retiredHostOrVideoSessionCannotFailTheCurrentEntry() = runTest {
+        for (replaceHost in listOf(true, false)) withHarness(config = pipConfig) { h ->
+            val controller = h.manager.pictureInPicture
+            val old = controller.bind(capabilities = capabilities, transition = { true })
+            h.manager.load(source = source)
+            h.drain()
+            val oldSession = controller.videoSession.value
+            val abandoned = async { controller.requestEnter() }
+            h.drain()
+
+            val current = if (replaceHost) {
+                controller.bind(capabilities = capabilities, transition = { true })
+            } else {
+                h.manager.load(source = source)
+                old
+            }
+            h.drain()
+            assertEquals(expected = PictureInPictureResult.Failed, actual = abandoned.await())
+            val request = async { controller.requestEnter() }
+            h.drain()
+            val pausesBefore = h.engine.calls.count { it == "pause" }
+            val background = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded)
+            h.manager.playbackInterruptionHandler.onEvent(event = background)
+            old.report(event = PictureInPictureHostEvent.EntryFailed, videoSession = oldSession)
+            h.drain()
+            assertEquals(expected = pausesBefore, actual = h.engine.calls.count { it == "pause" })
+            assertEquals(expected = VideoPresentation.Entering, actual = controller.state.value.presentation)
+            assertTrue(actual = h.manager.state.value.playWhenReady)
+
+            repeat(times = 2) {
+                current.report(event = PictureInPictureHostEvent.EntryFailed, videoSession = controller.videoSession.value)
+                h.manager.playbackInterruptionHandler.onEvent(event = background)
+            }
+            h.drain()
+            assertEquals(expected = PictureInPictureResult.Failed, actual = request.await())
+            assertEquals(expected = pausesBefore + 1, actual = h.engine.calls.count { it == "pause" })
+        }
+    }
+
+    @Test
+    fun systemFailureBeforeEntryAndEntryTimeoutEachApplyFallbackOnce() = runTest {
+        for (timeout in listOf(false, true)) withHarness(config = pipConfig) { h ->
+            val controller = h.manager.pictureInPicture
+            val host = controller.bind(capabilities = capabilities, transition = { true })
+            h.manager.load(source = source)
+            h.drain()
+            val session = controller.videoSession.value
+            if (!timeout) host.report(event = PictureInPictureHostEvent.EntryFailed, videoSession = session)
+            h.manager.playbackInterruptionHandler.onEvent(
+                event = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded),
+            )
+            h.drain()
+            if (timeout) {
+                assertEquals(expected = VideoPresentation.Entering, actual = controller.state.value.presentation)
+                advanceTimeBy(delayTimeMillis = 3000)
+                h.drain()
+            }
+            host.report(event = PictureInPictureHostEvent.EntryFailed, videoSession = session)
+            h.drain()
+            assertEquals(expected = 1, actual = h.engine.calls.count { it == "pause" })
+            assertEquals(expected = VideoPresentation.Inline, actual = controller.state.value.presentation)
+        }
+    }
+
+    @Test
+    fun restoreFailureKeepsActivePresentationAndPlayback() = runTest {
+        withHarness(config = pipConfig) { h ->
+            val controller = h.manager.pictureInPicture
+            val host = controller.bind(capabilities = capabilities, transition = { true })
+            h.manager.load(source = source)
+            h.drain()
+            host.report(presentation = VideoPresentation.Active)
+            val restore = async { controller.requestRestore() }
+            h.drain()
+            h.manager.playbackInterruptionHandler.onEvent(
+                event = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded),
+            )
+            host.report(event = PictureInPictureHostEvent.RestoreFailed, videoSession = controller.videoSession.value)
+            h.drain()
+            assertEquals(expected = PictureInPictureResult.Failed, actual = restore.await())
+            assertEquals(expected = VideoPresentation.Active, actual = controller.state.value.presentation)
+            assertTrue(actual = "pause" !in h.engine.calls)
+        }
+    }
+
+    @Test
+    fun callDuringEntrySuppressesPlaybackAcrossNativeConfirmation() = runTest {
+        for (callFirst in listOf(true, false)) withHarness(config = pipConfig) { h ->
+            val host = h.manager.pictureInPicture.bind(capabilities = capabilities, transition = { true })
+            h.manager.load(source = source)
+            h.drain()
+            host.report(presentation = VideoPresentation.Entering)
+            val call = InterruptionEvent.Began(cause = InterruptionCause.AudioFocusLoss)
+            if (callFirst) h.manager.playbackInterruptionHandler.onEvent(event = call)
+            host.report(presentation = VideoPresentation.Active)
+            if (!callFirst) h.manager.playbackInterruptionHandler.onEvent(event = call)
+            h.drain()
+            assertTrue(actual = h.manager.state.value.details.suppressed)
+            assertEquals(expected = VideoPresentation.Active, actual = h.manager.pictureInPicture.state.value.presentation)
+        }
+    }
+
+    @Test
+    fun detachReplacementAndReleaseSettleWaiters() = runTest {
+        withHarness { h ->
+            val controller = h.manager.pictureInPicture
+            assertEquals(expected = PictureInPictureKind.Unsupported, actual = controller.state.value.kind)
+            assertEquals(expected = PictureInPictureResult.Unavailable, actual = controller.requestEnter())
+            val old = controller.bind(capabilities = capabilities, transition = { true })
+            h.drain()
+            val abandoned = async { controller.requestEnter() }
+            h.drain()
+            controller.bind(capabilities = capabilities, transition = { true })
+            old.report(presentation = VideoPresentation.Active)
+            old.detach()
+            h.drain()
+            assertEquals(expected = PictureInPictureResult.Failed, actual = abandoned.await())
+            assertEquals(expected = VideoPresentation.Inline, actual = controller.state.value.presentation)
+            val pending = async { controller.requestEnter() }
+            h.drain()
+            h.manager.release()
+            h.drain()
+            assertEquals(expected = PictureInPictureResult.Failed, actual = pending.await())
+            assertEquals(expected = PictureInPictureKind.Unsupported, actual = controller.state.value.kind)
+        }
+    }
+
+    private val homePolicy = InterruptionConfig.StrictManualResume.copy(videoPolicy = videoPlaybackPolicy {
+        on(event = AppVisibility.Backgrounded) { playback(decision = PlaybackDecision.Pause) }
+        on(event = AppVisibility.UserLeftApp, whenPlaying = true) {
+            presentation(decision = PresentationDecision.EnterPictureInPicture)
+            ifPresentationUnavailable { playback(decision = PlaybackDecision.Pause) }
+        }
+    })
+
+    @Test
+    fun homeHintAndBackgroundUseOneEntryAndOneDecisionInEitherOrder() = runTest {
+        for (engineBacked in listOf(true, false)) {
+            for (hintFirst in listOf(true, false)) {
+                for (success in listOf(true, false)) {
+                    for (drainBetween in listOf(false, true)) {
+                        withQueues(engineBacked = engineBacked, config = homePolicy) { queue ->
+                            var entries = 0
+                            val playsBefore = queue.plays()
+                            val host = queue.manager.pictureInPicture.bind(
+                                capabilities = capabilities,
+                                transition = { entries++; true },
+                            )
+                            val background = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded)
+                            fun reportBackground() = queue.manager.playbackInterruptionHandler.onEvent(event = background)
+                            if (hintFirst) host.userLeftApp(requestEntry = true) else reportBackground()
+                            if (drainBetween) runCurrent()
+                            val genericCommitted = !hintFirst && drainBetween
+                            assertEquals(expected = if (genericCommitted) 1 else 0, actual = queue.pauses())
+                            if (hintFirst) reportBackground() else host.userLeftApp(requestEntry = true)
+                            runCurrent()
+                            assertEquals(expected = 1, actual = entries)
+                            if (success) host.report(presentation = VideoPresentation.Active) else {
+                                host.failure()
+                                host.failure()
+                            }
+                            runCurrent()
+                            assertEquals(expected = if (success && !genericCommitted) 0 else 1, actual = queue.pauses())
+                            val resumed = if (success && genericCommitted) 1 else 0
+                            assertEquals(expected = playsBefore + resumed, actual = queue.plays())
+                            assertEquals(expected = success, actual = queue.playing())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun lateHomeHintCannotUndoAnExplicitPauseOrStop() = runTest {
+        for (engineBacked in listOf(true, false)) for (stop in listOf(false, true)) {
+            withQueues(engineBacked = engineBacked, config = homePolicy) { queue ->
+                var entries = 0
+                val host = queue.manager.pictureInPicture.bind(capabilities = capabilities, transition = { entries++; true })
+                queue.manager.playbackInterruptionHandler.onEvent(
+                    event = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded),
+                )
+                runCurrent()
+                if (stop) queue.manager.stop() else queue.manager.pause()
+                host.userLeftApp(requestEntry = true)
+                runCurrent()
+                assertEquals(expected = 0, actual = entries)
+                assertEquals(expected = false, actual = queue.playing())
+            }
+        }
+    }
+
+    @Test
+    fun foregroundClosesTheGenericTransitionAndDiscardsLateFailures() = runTest {
+        for (engineBacked in listOf(true, false)) {
+            withQueues(engineBacked = engineBacked, config = homePolicy) { queue ->
+                val lifecycle = queue.manager.playbackInterruptionHandler
+                lifecycle.onEvent(event = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded))
+                lifecycle.onEvent(event = InterruptionEvent.Ended(cause = InterruptionCause.AppBackgrounded))
+                runCurrent()
+                assertEquals(expected = 1, actual = queue.pauses())
+                assertEquals(expected = false, actual = queue.playing())
+            }
+            withQueues(engineBacked = engineBacked, config = pipConfig) { queue ->
+                var entries = 0
+                val controller = queue.manager.pictureInPicture
+                val host = controller.bind(capabilities = capabilities, transition = {
+                    entries++
+                    true
+                })
+                val lifecycle = queue.manager.playbackInterruptionHandler
+                lifecycle.onEvent(event = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded))
+                lifecycle.onEvent(event = InterruptionEvent.Ended(cause = InterruptionCause.AppBackgrounded))
+                host.failure()
+                host.failure()
+                lifecycle.onEvent(event = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded))
+                runCurrent()
+                assertEquals(expected = 2, actual = entries)
+                assertEquals(expected = 0, actual = queue.pauses())
+            }
+        }
+    }
+
+    @Test
+    fun foregroundDuringReclassifiedEntryReleasesOnlyTheGenericPause() = runTest {
+        for (engineBacked in listOf(true, false)) withQueues(engineBacked = engineBacked, config = homePolicy) { queue ->
+            val host = queue.manager.pictureInPicture.bind(capabilities = capabilities, transition = { true })
+            val lifecycle = queue.manager.playbackInterruptionHandler
+            lifecycle.onEvent(event = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded))
+            runCurrent()
+            host.userLeftApp(requestEntry = true)
+            lifecycle.onEvent(event = InterruptionEvent.Ended(cause = InterruptionCause.AppBackgrounded))
+            host.failure()
+            runCurrent()
+            assertEquals(expected = 1, actual = queue.pauses())
+            assertTrue(actual = queue.playing())
+        }
+    }
+
+    @Test
+    fun bothQueuesSettleRequestsAtAndAfterAdmissionClosure() = runTest {
+        for (engineBacked in listOf(true, false)) withQueues(engineBacked = engineBacked, config = pipConfig) { queue ->
+            val controller = queue.manager.pictureInPicture
+            val host = controller.bind(capabilities = capabilities, transition = { true })
+            val entering = async(start = CoroutineStart.UNDISPATCHED) { controller.requestEnter() }
+            runCurrent()
+            assertEquals(expected = VideoPresentation.Entering, actual = controller.state.value.presentation)
+            val admitted = async(start = CoroutineStart.UNDISPATCHED) { controller.requestEnter() }
+            queue.manager.release()
+            val rejected = async(start = CoroutineStart.UNDISPATCHED) { controller.requestRestore() }
+            assertTrue(actual = rejected.isCompleted)
+            assertEquals(expected = PictureInPictureResult.Unavailable, actual = rejected.await())
+            host.report(presentation = VideoPresentation.Active)
+            runCurrent()
+            assertEquals(expected = PictureInPictureResult.Failed, actual = entering.await())
+            assertEquals(expected = PictureInPictureResult.Failed, actual = admitted.await())
+            assertEquals(expected = PictureInPictureResult.Unavailable, actual = controller.requestEnter())
+            assertEquals(expected = PictureInPictureKind.Unsupported, actual = controller.state.value.kind)
+        }
+    }
+
+    @Test
+    fun failingPipWaiterCannotSkipAudioCleanupOrOwnerCancellation() = runTest {
+        for (engineBacked in listOf(true, false)) withQueues(engineBacked = engineBacked, config = pipConfig) { queue ->
+            val controller = queue.manager.pictureInPicture
+            val failingWaiter = CompletableDeferred<PictureInPictureResult>()
+            val pipFailure = IllegalStateException("PiP completion failed")
+            val audioFailure = IllegalStateException("audio disposal failed")
+            queue.audio.disposeFailure = audioFailure
+            failingWaiter.invokeOnCompletion { throw pipFailure }
+            lateinit var host: PictureInPictureController.Binding
+            host = controller.bind(capabilities = capabilities, transition = {
+                // Native transition runs on the queue. Join it with a completion handler that throws at shutdown.
+                controller.process(message = PipMessage.Request(host = host, enter = true, result = failingWaiter))
+                true
+            })
+            val errors = mutableListOf<PlaybackError>()
+            val listener = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                queue.manager.events.collect { if (it is PlaybackEvent.Failure) errors += it.error }
+            }
+            val first = async { controller.requestEnter() }
+            runCurrent()
+            val last = async { controller.requestEnter() }
+            runCurrent()
+            queue.manager.release()
+            runCurrent()
+            assertEquals(expected = PictureInPictureResult.Failed, actual = first.await())
+            assertEquals(expected = PictureInPictureResult.Failed, actual = last.await())
+            assertEquals(expected = 1, actual = queue.audio.disposeCalls)
+            assertEquals(expected = 0, actual = queue.audio.interruptionCollectors)
+            val failure = checkNotNull(value = errors.single().cause)
+            assertTrue(actual = failure === pipFailure || failure.cause === pipFailure)
+            assertTrue(actual = audioFailure in failure.suppressedExceptions)
+            listener.cancel()
         }
     }
 
@@ -334,6 +770,7 @@ private class Harness(
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 private inline fun TestScope.withHarness(
+    config: InterruptionConfig = InterruptionConfig.MediaPlayerDefault,
     body: (Harness) -> Unit,
 ) {
     val engine = FakeMediaEngine()
@@ -343,7 +780,7 @@ private inline fun TestScope.withHarness(
     val manager = KMediaManager(
         player = player,
         playbackInterruptionHandler = DefaultPlaybackInterruptionHandler(
-            config = MutableStateFlow(value = InterruptionConfig.MediaPlayerDefault),
+            config = MutableStateFlow(value = config),
             player = player,
             audioSession = session,
         ),
@@ -366,5 +803,51 @@ private inline fun TestScope.withHarness(
         body(Harness(engine = engine, manager = manager, session = session, seen = seen) { runCurrent() })
     } finally {
         playerScope.cancel()
+    }
+}
+
+private class SessionQueueHarness(
+    val manager: KMediaManager<FakePlaybackState, *>,
+    val audio: FakeAudioSession,
+    val plays: () -> Int,
+    val pauses: () -> Int,
+    val playing: () -> Boolean,
+)
+
+private inline fun TestScope.withQueues(
+    engineBacked: Boolean,
+    config: InterruptionConfig,
+    body: (SessionQueueHarness) -> Unit,
+) {
+    if (engineBacked) withHarness(config = config) { h ->
+        h.manager.load(source = MediaSource.Url(value = "home.mp4"))
+        h.drain()
+        h.engine.emitReady(durationMs = 1000)
+        h.engine.emitPlaying(isPlaying = true)
+        h.drain()
+        body(SessionQueueHarness(
+            manager = h.manager,
+            audio = h.session,
+            plays = { h.engine.calls.count { it == "play" } },
+            pauses = { h.engine.calls.count { it == "pause" } },
+            playing = { h.manager.state.value.eligibleForVideoPresentation },
+        ))
+    } else {
+        val player = FakePlayer()
+        val audio = FakeAudioSession()
+        val manager = createManager(player = player, focusController = audio, config = config)
+        player.loadAndPlay()
+        try {
+            body(SessionQueueHarness(
+                manager = manager,
+                audio = audio,
+                plays = { player.playCallCount },
+                pauses = { player.pauseCallCount },
+                playing = { player.state.value.status == kplayer.core.state.PlaybackStatus.Playing },
+            ))
+        } finally {
+            manager.release()
+            runCurrent()
+        }
     }
 }

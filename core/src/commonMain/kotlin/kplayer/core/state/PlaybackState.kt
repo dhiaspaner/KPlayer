@@ -52,3 +52,8 @@ interface PlaybackState {
      */
     val errorMessage: String? get() = error?.toDisplayMessage()
 }
+
+/** Includes a pending play during preparation, while excluding terminal and interrupted sessions. */
+val PlaybackState.eligibleForVideoPresentation: Boolean
+    get() = source != null && playWhenReady && !details.suppressed &&
+        (status == PlaybackStatus.Playing || status == PlaybackStatus.Buffering || status == PlaybackStatus.Ready)
