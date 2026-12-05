@@ -17,7 +17,7 @@ internal class StudioLibrary(
     val preferences = MutableStateFlow(value = Preferences(
         layout = StudioControlLayout.entries.firstOrNull { it.name == read("layout") } ?: StudioControlLayout.Cinema,
         speed = read("speed")?.toFloatOrNull()?.takeIf { it in Catalog.speeds } ?: 1f,
-        policy = read("policy")?.takeIf { it in Catalog.policies } ?: "StrictManualResume",
+        playbackPolicy = StudioPolicy.load(read = read),
         showEvents = read("events") != "false", reduceMotion = read("reduceMotion") == "true"))
     val positions = MutableStateFlow(value = items.values.associateWith { position(item = it, part = part(item = it)) })
     fun part(
@@ -53,7 +53,7 @@ internal class StudioLibrary(
     ) {
         preferences.value = p
         write("layout", p.layout.name)
-        write("policy", p.policy)
+        p.playbackPolicy.save(write = write)
         write("speed", p.speed.toString())
         write("events", p.showEvents.toString())
         write("reduceMotion", p.reduceMotion.toString())

@@ -10,7 +10,7 @@ import kplayer.core.MediaPlayer
 import kplayer.core.audio.AudioSessionMode
 import kplayer.core.event.PlaybackEvent
 import kplayer.core.state.*
-import kplayer.interruption.InterruptionConfig
+import kplayer.interruption.*
 import kplayer.videoplayer.VideoPlayer
 import kotlin.time.Clock
 
@@ -20,16 +20,9 @@ internal class ActiveSession(
     part: Int,
     id: Long,
     val demo: Boolean,
-    policy: String,
+    policy: StudioPolicy,
 ) {
-    val policyName = MutableStateFlow(value = policy)
-    val config = MutableStateFlow(value = Catalog.policies.getValue(key = policy))
-    fun setPolicy(
-        name: String,
-    ) {
-        config.value = Catalog.policies.getValue(key = name)
-        policyName.value = name
-    }
+    val config = MutableStateFlow(value = policy.config(audio = item.kind.audio))
     val state = MutableStateFlow(value = Session(media = item, id = id, part = part))
     val engine = MutableStateFlow<Player?>(value = null)
     val events = MutableStateFlow(value = emptyList<DiagnosticEvent>())
@@ -68,8 +61,9 @@ class StudioPlayback internal constructor(
     internal fun preferences(
         p: Preferences,
     ) {
+        val changed = library.preferences.value.playbackPolicy != p.playbackPolicy
         library.configure(p = p)
-        active.value?.takeUnless { it.demo }?.setPolicy(name = p.policy)
+        if (changed) active.value?.let { it.config.value = p.playbackPolicy.config(audio = it.item.kind.audio) }
     }
 
     internal fun load(
@@ -77,14 +71,13 @@ class StudioPlayback internal constructor(
         part: Int = 0,
         demo: Boolean = false,
         replace: Boolean = false,
-        policy: String = library.preferences.value.policy,
     ) {
         if (!scope.isActive || part !in 0 until maxOf(a = 1, b = item.parts.size)) return
         val previous = active.value
         if (demo && previous != null && !previous.demo && !replace) return
         if (!replace && previous?.item == item && previous.state.value.part == part && previous.demo == demo) return
         release()
-        val handle = ActiveSession(item = item, part = part, id = ++sequence, demo = demo, policy = policy)
+        val handle = ActiveSession(item = item, part = part, id = ++sequence, demo = demo, policy = library.preferences.value.playbackPolicy)
         active.value = handle
         work = scope.launch {
             try {
@@ -179,7 +172,7 @@ class StudioPlayback internal constructor(
         val p = h.engine.value
         when (action) {
             PlayerAction.Toggle -> if (s.canToggle) when (s.mode) {
-                Mode.Failure, Mode.Completed, Mode.Stopped -> load(item = h.item, part = s.part, demo = h.demo, replace = true, policy = h.policyName.value)
+                Mode.Failure, Mode.Completed, Mode.Stopped -> load(item = h.item, part = s.part, demo = h.demo, replace = true)
                 Mode.Playing -> p?.pause()
                 else -> p?.play()
             }
@@ -189,13 +182,14 @@ class StudioPlayback internal constructor(
             }
             is PlayerAction.SetSpeed -> if (s.capabilities.speed && action.rate in Catalog.speeds) p?.setPlaybackSpeed(speed = action.rate)
             is PlayerAction.SetVolume -> if (s.capabilities.volume) p?.setVolume(volume = action.level.coerceIn(minimumValue = 0f, maximumValue = 1f))
-            is PlayerAction.SelectPart -> load(item = h.item, part = action.index, demo = h.demo, policy = h.policyName.value)
+            is PlayerAction.SelectPart -> load(item = h.item, part = action.index, demo = h.demo)
         }
     }
 
     internal fun stop(
         h: ActiveSession,
     ) { if (active.value === h) h.engine.value?.stop() }
+
     internal fun release() {
         val old = active.value ?: return
         if (!old.demo && old.awaitingBookmark == null) library.bookmark(s = old.state.value)

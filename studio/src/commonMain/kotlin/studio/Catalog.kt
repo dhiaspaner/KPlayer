@@ -3,7 +3,6 @@ package studio
 import designsystem.components.media.*
 import designsystem.gallery.resources.*
 import kplayer.core.state.MediaSource
-import kplayer.interruption.*
 import org.jetbrains.compose.resources.DrawableResource
 
 internal enum class Kind(
@@ -87,7 +86,7 @@ internal data class Session(
 internal data class Preferences(
     val layout: StudioControlLayout = StudioControlLayout.Cinema,
     val speed: Float = 1f,
-    val policy: String = "StrictManualResume",
+    val playbackPolicy: StudioPolicy = StudioPolicy(),
     val showEvents: Boolean = true,
     val reduceMotion: Boolean = false,
 )
@@ -117,9 +116,5 @@ internal object Catalog {
         description = "A live HLS reference feed published for streaming demonstrations.",
         sources = listOf(element = MediaSource.Url(value = "https://demo.unified-streaming.com/k8s/live/stable/scte35.isml/.m3u8")), hls = true)
     val items = listOf(ridge, river, book, trailer, adaptive, live)
-    val policies = mapOf("StrictManualResume" to InterruptionConfig.StrictManualResume, "AutoResuming" to InterruptionConfig.AutoPlay,
-        "PauseAndRestore" to InterruptionConfig(backgroundPolicy = BackgroundPolicy.PauseAndRestore),
-        "PauseAndStayPaused" to InterruptionConfig(backgroundPolicy = BackgroundPolicy.PauseAndStayPaused),
-        "KeepState" to InterruptionConfig(backgroundPolicy = BackgroundPolicy.KeepState))
     val speeds = listOf(.75f, 1f, 1.25f, 1.5f, 2f)
 }

@@ -95,7 +95,28 @@ class StudioInteractionTest {
         ui.onNodeWithText(text = "No events in this view.").assertExists()
         click(label = "Close inspector")
         click(label = "Load working source")
-        assertEquals(expected = Catalog.ridge, actual = h.active.item)
+        assertEquals(expected = Catalog.trailer, actual = h.active.item)
+    }
+    @Test fun editorLimitsPresentationAndRemovesSpecificOverrides() {
+        start(page = Location(destination = Destination.Settings))
+        click(label = "Edit Screen locked")
+        click(label = "Override this event")
+        click(label = "Enter PiP")
+        ui.onNodeWithText(text = "Fallback recovery").assertExists()
+        click(label = "Keep current")
+        ui.onNodeWithText(text = "Fallback recovery").assertDoesNotExist()
+        click(label = "Use inherited rule")
+        assertEquals(expected = null, actual = h.owner.library.preferences.value.playbackPolicy.rules[PolicyEvent.Lock])
+        click(label = "Edit Headphones disconnected")
+        click(label = "Override this event")
+        ui.onNodeWithText(text = "Enter PiP").assertDoesNotExist()
+        click(label = "Require explicit Play")
+        assertEquals(expected = kplayer.interruption.ResumePolicy.Never,
+            actual = h.owner.library.preferences.value.playbackPolicy.rules[PolicyEvent.Headphones]?.recovery)
+        click(label = "Edit Audio ducking")
+        click(label = "Lower volume")
+        ui.onNodeWithContentDescription(label = "Ducked volume").assertExists()
+        click(label = "Copy Kotlin")
     }
     @Test fun settingsChangesSurviveNavigation() {
         start(page = Location(destination = Destination.Settings))

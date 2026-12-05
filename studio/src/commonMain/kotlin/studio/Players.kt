@@ -41,6 +41,7 @@ import designsystem.theme.StudioTheme
     minimize: () -> Unit,
     modifier: Modifier = Modifier,
     onPip: (() -> Unit)? = null,
+    pipLabel: String = "Picture in picture",
     surface: @Composable () -> Unit,
 ) {
     var visible by rememberSaveable { mutableStateOf(value = true) }
@@ -79,7 +80,7 @@ import designsystem.theme.StudioTheme
                 onClick = { act(PlayerAction.Seek(ms = s.position + 10000)) }, caption = "10 s")
         }, timeline = { Timeline(s = s, act = act) }, additional = {
             if (s.capabilities.fullscreen) StudioFullscreenButton(fullscreen = fullscreen, onClick = onFullscreen)
-            onPip?.let { Action(label = "Picture in picture", onClick = it) }
+            onPip?.let { Action(label = pipLabel, onClick = it) }
             Action(label = "Options", onClick = { options = true })
             Action(label = "Inspector", onClick = onInspector)
         }, style = ControlsStyle(layout = layout), status = if (layout == StudioControlLayout.Broadcast) ({ Meta(text = "${s.mode.name.uppercase()}   /   ${media.kind.label.uppercase()}") }) else null)
@@ -216,7 +217,7 @@ internal data class InspectorView(
     val values = listOf("Session" to s.id.toString(), "Media source" to s.media.sourceLabel(part = s.part),
         "Position" to "${timestamp(ms = s.position)} / ${if (s.live) "Live" else if (s.duration > 0) timestamp(ms = s.duration) else "Unknown"}",
         "Buffered to" to (s.bufferedMs?.let(block = ::timestamp) ?: "Unknown"), "Speed" to "${s.speed}×",
-        "Interruption policy" to prefs.policy, "Error details" to if (s.mode == Mode.Failure) s.failureDetail ?: "Playback failed" else "No active error")
+        "Interruption policy" to prefs.playbackPolicy.base.name, "Error details" to if (s.mode == Mode.Failure) s.failureDetail ?: "Playback failed" else "No active error")
     PageColumn(modifier = modifier.background(color = StudioTheme.colors.surface)) {
         Meta(text = "SESSION ${s.id}   /   KPLAYER", accent = true)
         Title(text = "Playback Inspector")
