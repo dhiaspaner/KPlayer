@@ -38,7 +38,7 @@ fun NativeVideoSurface(
 ) {
     val state = player.state.collectAsState().value
     if (state.status == PlaybackStatus.Released) return
-    if (config.showNativeControls) {
+    if (config.showNativeControls && LocalNativePipControls.current !== player) {
         Box(modifier = modifier) {
             PlatformVideoSurface(player = player, config = config.copy(showNativeControls = false), modifier = Modifier.fillMaxSize())
             rememberPlayerState(playbackState = state, onPlaybackAction = player::onAction).DefaultControlsTemplate()

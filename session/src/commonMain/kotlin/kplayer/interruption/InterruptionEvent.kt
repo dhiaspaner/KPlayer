@@ -14,6 +14,7 @@ sealed interface InterruptionEvent : PlaybackEvent {
     /** The interruption started (e.g. phone call began, app backgrounded). */
     data class Began(
         val cause: InterruptionCause,
+        val visibility: AppVisibility = AppVisibility.Backgrounded,
     ) : InterruptionEvent
 
     /**

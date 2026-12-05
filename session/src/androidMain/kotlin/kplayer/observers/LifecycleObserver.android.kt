@@ -1,5 +1,8 @@
 package kplayer.observers
 
+import android.app.KeyguardManager
+import kplayer.appContext
+import kplayer.interruption.AppVisibility
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -22,8 +25,13 @@ internal class AndroidLifecycleObserver(
         observer = object : DefaultLifecycleObserver {
             override fun onStop(
                 owner: LifecycleOwner,
-            ) =
-                handler.onEvent(event = InterruptionEvent.Began(cause = InterruptionCause.AppBackgrounded))
+            ) {
+                val locked = appContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+                handler.onEvent(event = InterruptionEvent.Began(
+                    cause = InterruptionCause.AppBackgrounded,
+                    visibility = if (locked) AppVisibility.ScreenLocked else AppVisibility.Backgrounded,
+                ))
+            }
 
             override fun onStart(
                 owner: LifecycleOwner,

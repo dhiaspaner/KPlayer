@@ -28,6 +28,9 @@ internal actual fun PlatformVideoSurface(
     // Renders nothing rather than crashing for a player with no AVPlayer behind
     // it (a fake in a preview or test).
     val iosBackend = player.iosPlayerOrNull() ?: return
+    val inline = LocalPipPlayer.current?.takeIf { it.player === player }
+    val retained = inline?.controller
+    val surface = androidx.compose.runtime.remember(key1 = retained) { Any() }
     val avPlayer = iosBackend.avPlayer
 
     val surfaceModifier = modifier.then(other = keepScreenOnModifier(player = player, config = config))
@@ -45,17 +48,19 @@ internal actual fun PlatformVideoSurface(
     UIKitViewController(
         modifier = surfaceModifier,
         factory = {
-            AVPlayerViewController().apply {
+            (retained ?: AVPlayerViewController()).apply {
+                inline?.surface = surface
                 val view = this
-                attachments[view] = iosBackend.surfaces.attach(connect = { view.setPlayer(player = avPlayer) }, disconnect = { view.setPlayer(player = null) })
-                applyConfig(config = config)
+                if (retained == null) attachments[view] = iosBackend.surfaces.attach(connect = { view.setPlayer(player = avPlayer) }, disconnect = { view.setPlayer(player = null) })
+                applyConfig(config = config, pip = retained != null)
             }
         },
         update = { controller ->
-            controller.applyConfig(config = config)
+            controller.applyConfig(config = config, pip = retained != null)
         },
         onRelease = { controller ->
             // Detach only. IosVideoPlayer owns the AVPlayer and outlives this view.
+            if (inline?.surface === surface) inline.surface = null
             attachments.remove(key = controller)?.invoke()
         },
         properties = UIKitInteropProperties(
@@ -69,14 +74,15 @@ internal actual fun PlatformVideoSurface(
 @OptIn(ExperimentalForeignApi::class)
 private fun AVPlayerViewController.applyConfig(
     config: VideoSurfaceConfig,
+    pip: Boolean,
 ) {
     videoGravity = config.scalingMode.toVideoGravity()
-    allowsPictureInPicturePlayback = false
+    allowsPictureInPicturePlayback = pip
     updatesNowPlayingInfoCenter = false
     view.backgroundColor = config.backgroundColor.toUIColor()
     // Off by default, which is what makes the Compose overlay the only chrome —
     // AVKit's controls would otherwise sit under it and eat the same taps.
-    setShowsPlaybackControls(showsPlaybackControls = false)
+    setShowsPlaybackControls(showsPlaybackControls = pip)
 }
 
 /**
@@ -89,7 +95,7 @@ private fun AVPlayerViewController.applyConfig(
  * else — a fake in a preview or a test — which is what makes both render paths
  * draw nothing rather than crash.
  */
-private fun MediaPlayer<*, *>.iosPlayerOrNull(): IosVideoPlayer? = when (this) {
+internal fun MediaPlayer<*, *>.iosPlayerOrNull(): IosVideoPlayer? = when (this) {
     is IosVideoPlayer -> this
     is KMediaManager<*, *> -> player as? IosVideoPlayer
     else -> null

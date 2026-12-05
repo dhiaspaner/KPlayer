@@ -223,7 +223,7 @@ fun <S : MediaSource> FlexibleVideoPlayer(
     FlexibleVideoPlayer(
         state = state,
         modifier = modifier,
-        surfaceConfig = surfaceConfig.copy(showNativeControls = false),
+        surfaceConfig = surfaceConfig.copy(showNativeControls = LocalNativePipControls.current === player),
         autoHideControls = autoHideControls,
         autoHideDelayMillis = autoHideDelayMillis,
         videoSurface = { config ->
